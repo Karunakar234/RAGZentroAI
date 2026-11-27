@@ -1,0 +1,39 @@
+# Architecture
+
+## Principles
+1. **Local-first, free-first.** The full core runs on open-source software and local models. Paid providers are optional adapters.
+2. **Modular monolith before microservices.** Logical modules (retrieval, ingestion, agents, evaluation) live inside a small number of deployable services. A module is extracted only when load or team boundaries justify it (ADR-003).
+3. **Security outside the LLM.** Authorization, tenant isolation and tool permissions are enforced by code and the database, never by prompts.
+4. **One schema, one owner.** `database/migrations` is the single source of truth; the api-gateway applies it with Flyway.
+5. **Observable by default.** Correlation IDs flow web → gateway → ai-engine, logs are structured JSON, and health is explicit and honest.
+
+## Runtime components (v0.1)
+| Component | Tech | Responsibility | Port |
+|---|---|---|---|
+| `apps/web` | Next.js 16 (App Router, Cache Components), React 19, Tailwind 4, TanStack Query | UI. Its `/api/*` routes are a backend-for-frontend (BFF), so internal URLs never reach the browser | 3000 |
+| `services/api-gateway` | Java 21, Spring Boot 4.1, Spring Security 7, Flyway, springdoc 3.1 | Public REST API, authN/Z (deny-by-default), tenancy, schema migrations, orchestration | 8080 |
+| `services/ai-engine` | Python 3.12+, FastAPI, Pydantic 2 | AI processing: model gateway, RAG strategies, agents, ingestion (as modules) | 8001 |
+| PostgreSQL 16 + pgvector | | Relational data, vectors (HNSW, cosine), full-text (GIN), RLS tenant isolation | 5432 |
+| Ollama (optional) | | Local LLM and embedding inference | 11434 |
+
+## Request flow: health (implemented)
+```
+Browser ─GET /api/health─► web BFF ─GET /api/v1/health (X-Correlation-ID)─► api-gateway
+                                                       ├─ DatabaseProbe: SELECT pgvector version     (required)
+                                                       └─ AiEngineProbe: GET /health/ready ──► ai-engine (optional)
+                                                                              ├─ database (required)
+                                                                              └─ ollama  (optional)
+```
+Status rules: a required dependency down → `down` (HTTP 503); an optional one down → `degraded` (HTTP 200).
+
+## Data model (V1)
+`organizations` → `users`, `knowledge_bases` → `documents` → `document_chunks` (embedding `vector(768)`, generated `tsvector`, `parent_chunk_id` for parent-child retrieval) and `audit_events`. Every tenant-owned table has `organization_id` and a **forced RLS policy** keyed on the session setting `app.current_org`. When the setting is missing, queries return zero rows (fail closed).
+
+## Planned evolution
+| Milestone | Change |
+|---|---|
+| v0.2 | `ai_engine.llm_gateway` module: provider adapters (Ollama first, then OpenAI-compatible, Anthropic, Gemini…), capability detection, streaming via SSE, token/cost accounting |
+| v0.3 | Ingestion pipeline (async jobs table + worker in ai-engine), embedding batches, document versioning |
+| v0.4–v0.7 | RAG strategy modules behind one `RetrievalStrategy` interface, each with its own tests and benchmarks |
+| v0.18 | OIDC resource server (JWT), RBAC, per-request `SET app.current_org`, audit trail |
+| v0.19 | OpenTelemetry tracing, Prometheus metrics, Grafana dashboards, Langfuse |

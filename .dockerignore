@@ -1,0 +1,9 @@
+# Build context for services/api-gateway is the repo root; keep it small.
+**/node_modules
+**/.next
+**/.venv
+**/target
+**/__pycache__
+tutorials
+.git
+.env*

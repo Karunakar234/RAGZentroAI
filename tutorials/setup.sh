@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# macOS / Linux setup: run from the repo root:  ./setup.sh
+# macOS / Linux setup: run from the tutorials/ folder:  ./setup.sh
 set -euo pipefail
 MODEL="${OLLAMA_MODEL:-qwen3:8b}"
 EMBED="${OLLAMA_EMBED_MODEL:-nomic-embed-text}"

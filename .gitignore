@@ -1,11 +1,37 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
 .venv/
 __pycache__/
 *.pyc
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+
+# Java
+target/
+
+# Node / Next.js
+node_modules/
+.next/
+coverage/
+test-results/
+playwright-report/
+*.tsbuildinfo
+
+# Local data from tutorials
 chroma_db/
 *.sqlite3
 notes_data/
 watched_inbox/
 summaries/
-.env
+
+# OS / editors
 .DS_Store
+.idea/
+.vscode/

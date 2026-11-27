@@ -1,16 +1,28 @@
-# 🗺️ Roadmap: apps to build yourself next
+# Roadmap
 
-When you've finished the learning path, try adding these. Each one maps to a category in awesome-llm-apps.
+A release is marked done only when its acceptance criteria are verified (see IMPLEMENTATION_STATUS.md).
 
-| Category | Idea | Hints |
-|---|---|---|
-| voice_ai_agents | Voice assistant | `faster-whisper` for speech-to-text, `piper-tts` for text-to-speech, reuse the agent loop from foundations/02 |
-| vision agents | Receipt / screenshot reader | `ollama pull qwen3-vl` (or `llava`); pass `images=[path]` in the message |
-| generative_ui_agents | Agent that returns charts | Have the model output a JSON chart spec (foundations/03) and render it with `st.bar_chart` / Plotly |
-| rag_tutorials | Hybrid search RAG | Combine BM25 keyword search (`rank_bm25`) with vector search and merge the scores |
-| rag_tutorials | Chat with your codebase | Chunk by function/class instead of by characters; store the file path in the metadata |
-| advanced_ai_agents | Coding agent | Tools: `read_file`, `write_file`, `run_tests`; confirm before writes |
-| mcp_ai_agents | GitHub MCP agent | Connect to an existing MCP server instead of writing your own |
-| frameworks | Same agent in 3 frameworks | Rebuild ai_travel_agent with LangGraph, CrewAI and Pydantic AI and compare them |
-| fine-tuning | LoRA fine-tune a small model | Unsloth + a small dataset, then import the result into Ollama with a `Modelfile` |
-| Java bonus | Spring AI port | Port data_analysis_agent to Spring Boot + Spring AI's Ollama starter |
+| Release | Theme | Key acceptance criteria | Status |
+|---|---|---|---|
+| **v0.1** | Project foundation | Monorepo; web + gateway + ai-engine + Postgres/pgvector; health endpoints; Docker Compose; CI; tests | **Code complete. Gateway build pending first CI run** |
+| v0.2 | Universal AI model gateway | Provider interface; Ollama + OpenAI-compatible adapters; streaming (SSE); capability detection; token/cost tracking; fallback; secrets encrypted at rest | Next |
+| v0.3 | Document ingestion & indexing | Upload API; PDF/DOCX/MD/HTML/TXT extraction; hashing + dedupe; configurable chunking; batched embeddings; async jobs with progress and retry; deletion cleans up embeddings | Planned |
+| v0.4 | Basic & conversational RAG | Chat API + UI with citations; query condensation for follow-ups; "insufficient evidence" responses | Planned |
+| v0.5 | Hybrid retrieval & reranking | BM25/tsvector + vector with reciprocal rank fusion; cross-encoder reranker; metadata filters | Planned |
+| v0.6 | Intelligent query routing | Intent classification, rewriting, decomposition, multi-query; strategy auto-selection | Planned |
+| v0.7 | Corrective & adaptive RAG | Relevance grading, bounded retries, web fallback, sufficiency checks | Planned |
+| v0.8 | Agentic RAG | Tool-using retrieval agent with budgets, execution history, loop prevention | Planned |
+| v0.9 | GraphRAG | Entity/relation extraction, Neo4j adapter, graph + vector retrieval | Planned |
+| v0.10 | Multimodal RAG | Images/tables/OCR, vision models | Planned |
+| v0.11 | SQL & structured data agents | Read-only SQL agent with allow-listed schemas | Planned |
+| v0.12 | Connectors & MCP | MCP client/server, web/GitHub/Drive connectors | Planned |
+| v0.13 | AI memory engine | Short/long-term, episodic, semantic memory with user controls | Planned |
+| v0.14 | Multi-agent orchestration | Supervisor/planner/verifier agents, human approvals, checkpoints | Planned |
+| v0.15 | Complete frontend workspace | All modules navigable, command palette, developer portal, SDKs | Planned |
+| v0.16 | Visual workflow builder | React Flow editor with typed nodes, versioning, test runs | Planned |
+| v0.17 | Evaluation & optimization studio | Datasets, Recall@K/MRR/NDCG/faithfulness, A/B configs, approval-gated rollout | Planned |
+| v0.18 | Enterprise security hardening | OIDC/JWT, RBAC, per-request RLS context, audit, PII redaction, rate limits | Planned |
+| v0.19 | Performance & reliability | OpenTelemetry, Prometheus/Grafana, caching, circuit breakers, load tests | Planned |
+| v1.0 | Production-ready | All gates green; documented backup/restore; security review | Planned |
+
+The 25 RAG strategies in the product spec map onto v0.4–v0.13. Each is a separate module with its own tests and benchmark, not a wrapper around one retrieval function.

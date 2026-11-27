@@ -1,0 +1,75 @@
+# RAGZentro AI: local stack.
+#   cp .env.example .env && docker compose up --build
+#   docker compose --profile ollama up --build      # also run Ollama in a container
+# Then open http://localhost:3000
+
+name: ragzentro
+
+x-restart: &restart
+  restart: unless-stopped
+
+services:
+  postgres:
+    <<: *restart
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-ragzentro}
+      POSTGRES_USER: ${POSTGRES_USER:-ragzentro}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    ports: ["127.0.0.1:${POSTGRES_PORT:-5432}:5432"]   # bound to localhost only
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  ai-engine:
+    <<: *restart
+    build: ./services/ai-engine
+    environment:
+      RAGZ_ENVIRONMENT: ${RAGZ_ENVIRONMENT:-development}
+      RAGZ_LOG_LEVEL: ${RAGZ_LOG_LEVEL:-INFO}
+      RAGZ_DATABASE_URL: postgresql://${POSTGRES_USER:-ragzentro}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-ragzentro}
+      RAGZ_OLLAMA_BASE_URL: ${RAGZ_OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      RAGZ_INTERNAL_API_TOKEN: ${RAGZ_INTERNAL_API_TOKEN:-}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    ports: ["127.0.0.1:${AI_ENGINE_PORT:-8001}:8001"]
+    depends_on:
+      api-gateway: { condition: service_healthy }   # gateway runs the migrations first
+
+  api-gateway:
+    <<: *restart
+    build:
+      context: .
+      dockerfile: services/api-gateway/Dockerfile
+    environment:
+      RAGZ_DB_JDBC_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-ragzentro}
+      RAGZ_DB_USER: ${POSTGRES_USER:-ragzentro}
+      RAGZ_DB_PASSWORD: ${POSTGRES_PASSWORD}
+      RAGZ_AI_ENGINE_URL: http://ai-engine:8001
+      RAGZ_INTERNAL_API_TOKEN: ${RAGZ_INTERNAL_API_TOKEN:-}
+      RAGZ_WEB_ORIGINS: ${RAGZ_WEB_ORIGINS:-http://localhost:3000}
+      RAGZ_API_DOCS_ENABLED: ${RAGZ_API_DOCS_ENABLED:-true}
+    ports: ["127.0.0.1:${GATEWAY_PORT:-8080}:8080"]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  web:
+    <<: *restart
+    build: ./apps/web
+    environment:
+      RAGZ_API_URL: http://api-gateway:8080
+    ports: ["127.0.0.1:${WEB_PORT:-3000}:3000"]
+    depends_on: [api-gateway]
+
+  ollama:
+    <<: *restart
+    image: ollama/ollama:latest
+    profiles: [ollama]
+    volumes: [ollama:/root/.ollama]
+    ports: ["127.0.0.1:11434:11434"]
+
+volumes:
+  pgdata:
+  ollama:

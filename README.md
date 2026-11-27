@@ -1,102 +1,57 @@
-# 🦙 RAGZentroAI
+# RAGZentro AI
 
-[![tests](https://github.com/Karunakar234/RAGZentroAI/actions/workflows/tests.yml/badge.svg)](https://github.com/Karunakar234/RAGZentroAI/actions/workflows/tests.yml)
+**One Platform. Unlimited AI Intelligence.**
 
-A hands-on collection of AI agents and RAG apps that run **100% locally** on [Ollama](https://ollama.com). No API keys, no cloud bills. Your data stays on your machine.
+RAGZentro AI is an open-source, local-first platform for retrieval-augmented generation (RAG) and agentic AI. It is being built as shared AI infrastructure (models, knowledge bases, agents, memory, workflows) that other applications such as ApplyZentro can use through APIs, instead of each app rebuilding its own AI stack.
 
-It's laid out like [awesome-llm-apps](https://github.com/Shubhamsaboo/awesome-llm-apps), but it's built for **learning**. Every app is small, self-contained, and heavily commented, and the apps go from "hello world" up to multi-agent systems.
+> **Status: v0.1 — Project foundation.** Services, database, security baseline, health checks and CI are in place. AI features arrive from v0.2 onward. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for what has been verified and [ROADMAP.md](ROADMAP.md) for what comes next.
 
-## 📂 What's inside
-
-| Category | App | What you learn |
-|---|---|---|
-| **foundations** | [01_hello_ollama](foundations/01_hello_ollama) | Chat, streaming, conversation history |
-| | [02_tool_calling_from_scratch](foundations/02_tool_calling_from_scratch) | The agent loop, built by hand with no framework |
-| | [03_structured_output](foundations/03_structured_output) | Getting reliable JSON back with Pydantic schemas |
-| | [04_embeddings_and_similarity](foundations/04_embeddings_and_similarity) | Embeddings, cosine similarity, and semantic search |
-| **starter_ai_agents** | [ai_travel_agent](starter_ai_agents/ai_travel_agent) | Streamlit UI + web-search tool + itinerary writer |
-| | [data_analysis_agent](starter_ai_agents/data_analysis_agent) | Asking questions about a CSV/Excel file with safe pandas tools |
-| **rag_tutorials** | [chat_with_pdf](rag_tutorials/chat_with_pdf) | Chunking → embeddings → ChromaDB → answers with citations |
-| | [corrective_rag](rag_tutorials/corrective_rag) | LangGraph: grade the retrieved docs, fall back to web search |
-| **advanced_ai_agents** | [research_team](advanced_ai_agents/research_team) | Multi-agent: planner → researcher → writer → critic |
-| **mcp_ai_agents** | [notes_mcp_agent](mcp_ai_agents/notes_mcp_agent) | Building an MCP server and connecting a local LLM to it |
-| **memory_agents** | [chat_with_memory](memory_agents/chat_with_memory) | Long-term memory that survives restarts (SQLite + embeddings) |
-| **always_on_agents** | [folder_watcher](always_on_agents/folder_watcher) | A background agent that summarizes new files as they arrive |
-
-## 🚀 Quick start
-
-### 1. Install Ollama and pull the models
-Download Ollama from https://ollama.com/download (Windows, macOS, Linux), then run:
-
-```bash
-ollama pull qwen3:8b            # chat + tool calling (~5 GB)
-ollama pull nomic-embed-text    # embeddings for RAG/memory (~270 MB)
+## Architecture at a glance
 ```
-
-> **Low on RAM (8 GB laptop)?** Use `qwen3:4b` instead and set `OLLAMA_MODEL=qwen3:4b` (see below).
-
-Or, after cloning (step 2), just run the setup script, which pulls the models and creates a virtual environment:
-
-```powershell
-# Windows (PowerShell)
-.\setup.ps1
+Browser ──► apps/web (Next.js 16) ──► services/api-gateway (Spring Boot 4.1, Java 21) ──► services/ai-engine (FastAPI)
+                 BFF /api/*                auth · tenancy · public REST API                 RAG · agents · model gateway
+                                                     │                                              │
+                                                     └──────────► PostgreSQL 16 + pgvector ◄─────────┘
+                                                                                        Ollama (local LLMs, optional)
 ```
-```bash
-# macOS / Linux
-./setup.sh
-```
+Details: [ARCHITECTURE.md](ARCHITECTURE.md) · Decisions: [ARCHITECTURE_DECISIONS.md](ARCHITECTURE_DECISIONS.md)
 
-### 2. Get the code
+## Quick start (Docker)
+Requirements: Docker Desktop (Windows/macOS) or Docker Engine + Compose (Linux), 8 GB RAM. Ollama is optional for v0.1.
+
 ```bash
 git clone https://github.com/Karunakar234/RAGZentroAI.git
 cd RAGZentroAI
+cp .env.example .env          # then set POSTGRES_PASSWORD
+docker compose up --build     # add --profile ollama to also run Ollama in Docker
 ```
+Open http://localhost:3000. The **System status** card shows every service. API docs are at http://localhost:8080/swagger-ui.html.
 
-### 3. Run any app
-Every app follows the same pattern:
+## Quick start (without Docker)
+| Component | Command |
+|---|---|
+| Database | PostgreSQL 16 with the `vector` extension, then `scripts/validate-migrations.sh` |
+| api-gateway | `cd services/api-gateway && mvn spring-boot:run` (Java 21, Maven 3.9) |
+| ai-engine | `cd services/ai-engine && uv sync && uv run uvicorn ai_engine.main:app --port 8001` |
+| web | `cd apps/web && npm ci && npm run dev` (Node 22) |
 
-```bash
-cd starter_ai_agents/ai_travel_agent
-pip install -r requirements.txt
-streamlit run app.py          # Streamlit apps
-# or
-python main.py                # command-line apps
-```
+## Repository layout
+| Path | Contents |
+|---|---|
+| `apps/web` | Next.js workspace UI (Midnight Liquid Glass) |
+| `services/api-gateway` | Spring Boot: public API, security, Flyway migrations |
+| `services/ai-engine` | FastAPI: AI processing (RAG strategies, agents, model gateway as they land) |
+| `database/migrations` | The single source of truth for the schema (Flyway `V<n>__*.sql`) |
+| `tutorials/` | 12 runnable learning apps (Ollama) that explain the core techniques |
+| `packages/*`, other `services/*` | Planned modules; each README states its target milestone |
+| `scripts/` | Developer and CI helper scripts |
 
-To install the dependencies for *every* app at once, run `pip install -r requirements-all.txt` from the repo root.
+## Hardware and costs (honest numbers)
+- **v0.1 stack** (no LLM): about 1.5 GB RAM total. Measured: ai-engine ≈ 82 MB RSS. The gateway JVM and Postgres were not measured yet.
+- **Local LLMs via Ollama**: `qwen3:8b` needs about 8 GB of free RAM/VRAM, and `qwen3:4b` about 4–5 GB. Small local models are less accurate than frontier cloud models.
+- **Cost**: the whole core runs on free, open-source software. Cloud model providers (from v0.2) are optional and bill you directly; free tiers are limited and can change.
 
-## ⚙️ Configuration
+## Contributing & security
+[CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [CHANGELOG.md](CHANGELOG.md)
 
-All apps read the same environment variables:
-
-| Variable | Default | Purpose |
-|---|---|---|
-| `OLLAMA_MODEL` | `qwen3:8b` | Chat / tool-calling model |
-| `OLLAMA_EMBED_MODEL` | `nomic-embed-text` | Embedding model for RAG & memory |
-| `OLLAMA_HOST` | `http://localhost:11434` | Where Ollama is running |
-
-```powershell
-$env:OLLAMA_MODEL = "qwen3:4b"     # Windows PowerShell
-```
-```bash
-export OLLAMA_MODEL=qwen3:4b       # macOS / Linux
-```
-
-## 🧭 Suggested learning path
-
-See [LEARNING_PATH.md](LEARNING_PATH.md). In short: **foundations 01 → 04**, then **starter agents**, then **RAG**, then **multi-agent / MCP / memory / always-on**.
-
-## 🧪 Tests
-
-The tests replace Ollama with a fake, so they run in seconds without a GPU:
-
-```bash
-pip install -r requirements-all.txt pytest
-pytest
-```
-
-## 🗺️ Ideas to add next
-See [ROADMAP.md](ROADMAP.md) for apps to build yourself once you've finished the path (voice agent, vision agent, generative UI, fine-tuning…).
-
-## License
-Apache-2.0
+Inspired by the open-source [awesome-llm-apps](https://github.com/Shubhamsaboo/awesome-llm-apps) collection (Apache-2.0). RAGZentro AI is an original implementation, not a copy. Licensed under Apache-2.0.

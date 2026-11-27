@@ -1,0 +1,57 @@
+spring:
+  application:
+    name: api-gateway
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${RAGZ_DB_JDBC_URL:jdbc:postgresql://localhost:5432/ragzentro}
+    username: ${RAGZ_DB_USER:ragzentro}
+    password: ${RAGZ_DB_PASSWORD:ragzentro}
+    hikari:
+      connection-timeout: 2000
+      maximum-pool-size: 10
+  flyway:
+    # Single source of truth for schema: /database/migrations (copied to /app/migrations in Docker).
+    locations: ${RAGZ_MIGRATIONS_LOCATION:filesystem:../../database/migrations}
+
+server:
+  port: ${PORT:8080}
+  shutdown: graceful
+  error:
+    include-stacktrace: never
+    include-message: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+      group:
+        readiness:
+          include: readinessState,db
+
+logging:
+  structured:
+    format:
+      console: ecs   # JSON logs; MDC (incl. correlationId) is included automatically
+
+springdoc:
+  api-docs:
+    enabled: ${RAGZ_API_DOCS_ENABLED:true}
+  swagger-ui:
+    enabled: ${RAGZ_API_DOCS_ENABLED:true}
+
+ragz:
+  version: "@project.version@"
+  ai-engine:
+    base-url: ${RAGZ_AI_ENGINE_URL:http://localhost:8001}
+    internal-token: ${RAGZ_INTERNAL_API_TOKEN:}
+    timeout: 3s
+  web:
+    allowed-origins: ${RAGZ_WEB_ORIGINS:http://localhost:3000}

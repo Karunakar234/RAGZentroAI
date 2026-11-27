@@ -1,0 +1,32 @@
+import type { Metadata, Viewport } from "next";
+
+import { AppShell } from "@/components/app-shell";
+import { Providers } from "@/components/providers";
+
+import "./globals.css";
+
+export const metadata: Metadata = {
+  title: { default: "RAGZentro AI", template: "%s · RAGZentro AI" },
+  description: "One Platform. Unlimited AI Intelligence. Open-source RAG and agentic AI platform.",
+  applicationName: "RAGZentro AI",
+};
+
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: dark)", color: "#070a14" },
+    { media: "(prefers-color-scheme: light)", color: "#f6f7fb" },
+  ],
+};
+
+export default function RootLayout({ children }: LayoutProps<"/">) {
+  // Dark ("Midnight") is the default theme; the toggle switches the class on <html>.
+  return (
+    <html lang="en" className="dark h-full antialiased" suppressHydrationWarning>
+      <body className="min-h-full font-sans">
+        <Providers>
+          <AppShell>{children}</AppShell>
+        </Providers>
+      </body>
+    </html>
+  );
+}

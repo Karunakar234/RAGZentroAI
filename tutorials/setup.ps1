@@ -1,4 +1,4 @@
-# Windows setup: run from the repo root in PowerShell:  .\setup.ps1
+# Windows setup: run from the tutorials/ folder in PowerShell:  .\setup.ps1
 # If scripts are blocked, run once:  Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 
 $ErrorActionPreference = "Stop"

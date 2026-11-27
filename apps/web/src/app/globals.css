@@ -1,0 +1,97 @@
+@import "tailwindcss";
+
+/* Theme is class-based so users can override their OS preference. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ---------------------------------------------------------------------------
+ * Midnight Liquid Glass design tokens
+ * Restrained: one translucent surface style, purple + cyan accents only.
+ * ------------------------------------------------------------------------- */
+:root {
+  --bg: #f6f7fb;
+  --bg-glow-a: rgb(139 92 246 / 0.10);
+  --bg-glow-b: rgb(34 211 238 / 0.08);
+  --fg: #0f1222;
+  --muted: #5b6178;
+  --glass: rgb(255 255 255 / 0.70);
+  --glass-strong: rgb(255 255 255 / 0.86);
+  --glass-border: rgb(15 18 34 / 0.08);
+  --accent: #7c3aed;
+  --accent-2: #0891b2;
+  --ok: #047857;
+  --warn: #b45309;
+  --bad: #b91c1c;
+  --ring: rgb(124 58 237 / 0.45);
+}
+
+.dark {
+  --bg: #070a14;
+  --bg-glow-a: rgb(139 92 246 / 0.16);
+  --bg-glow-b: rgb(34 211 238 / 0.10);
+  --fg: #e7e9f3;
+  --muted: #9aa1bb;
+  --glass: rgb(255 255 255 / 0.04);
+  --glass-strong: rgb(255 255 255 / 0.07);
+  --glass-border: rgb(255 255 255 / 0.09);
+  --accent: #a78bfa;
+  --accent-2: #22d3ee;
+  --ok: #34d399;
+  --warn: #fbbf24;
+  --bad: #f87171;
+  --ring: rgb(167 139 250 / 0.55);
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-glass: var(--glass);
+  --color-glass-strong: var(--glass-strong);
+  --color-glass-border: var(--glass-border);
+  --color-accent: var(--accent);
+  --color-accent-2: var(--accent-2);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "Cascadia Code", Menlo, Consolas, monospace;
+}
+
+html {
+  color-scheme: light;
+}
+html.dark {
+  color-scheme: dark;
+}
+
+body {
+  background:
+    radial-gradient(60rem 40rem at 10% -10%, var(--bg-glow-a), transparent 60%),
+    radial-gradient(50rem 35rem at 100% 0%, var(--bg-glow-b), transparent 60%),
+    var(--bg);
+  background-attachment: fixed;
+  color: var(--fg);
+}
+
+.glass {
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+}
+
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
