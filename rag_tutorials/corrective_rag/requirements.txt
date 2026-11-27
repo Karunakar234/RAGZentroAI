@@ -1,0 +1,5 @@
+ollama>=0.6.0
+langgraph>=1.0
+numpy>=1.26
+pydantic>=2.7
+ddgs>=9.0

@@ -1,0 +1,13 @@
+# Everything needed to run every app in the repo.
+ollama>=0.6.0
+streamlit>=1.40
+pydantic>=2.7
+numpy>=1.26
+pandas>=2.2
+openpyxl>=3.1
+ddgs>=9.0
+pypdf>=5.0
+chromadb>=1.0
+langgraph>=1.0
+mcp>=2.0
+watchdog>=4.0

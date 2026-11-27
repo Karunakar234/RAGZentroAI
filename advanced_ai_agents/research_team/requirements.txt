@@ -1,0 +1,4 @@
+ollama>=0.6.0
+streamlit>=1.40
+pydantic>=2.7
+ddgs>=9.0

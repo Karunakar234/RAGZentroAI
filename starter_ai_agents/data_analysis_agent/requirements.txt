@@ -1,0 +1,4 @@
+ollama>=0.6.0
+streamlit>=1.40
+pandas>=2.2
+openpyxl>=3.1

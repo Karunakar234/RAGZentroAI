@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+chroma_db/
+*.sqlite3
+notes_data/
+watched_inbox/
+summaries/
+.env
+.DS_Store
