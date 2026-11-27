@@ -1,4 +1,6 @@
-# 🦙 Local LLM Apps
+# 🦙 RAGZentroAI
+
+[![tests](https://github.com/Karunakar234/RAGZentroAI/actions/workflows/tests.yml/badge.svg)](https://github.com/Karunakar234/RAGZentroAI/actions/workflows/tests.yml)
 
 A hands-on collection of AI agents and RAG apps that run **100% locally** on [Ollama](https://ollama.com). No API keys, no cloud bills. Your data stays on your machine.
 
@@ -33,7 +35,7 @@ ollama pull nomic-embed-text    # embeddings for RAG/memory (~270 MB)
 
 > **Low on RAM (8 GB laptop)?** Use `qwen3:4b` instead and set `OLLAMA_MODEL=qwen3:4b` (see below).
 
-Or just run the setup script, which pulls the models and creates a virtual environment:
+Or, after cloning (step 2), just run the setup script, which pulls the models and creates a virtual environment:
 
 ```powershell
 # Windows (PowerShell)
@@ -44,7 +46,13 @@ Or just run the setup script, which pulls the models and creates a virtual envir
 ./setup.sh
 ```
 
-### 2. Run any app
+### 2. Get the code
+```bash
+git clone https://github.com/Karunakar234/RAGZentroAI.git
+cd RAGZentroAI
+```
+
+### 3. Run any app
 Every app follows the same pattern:
 
 ```bash
