@@ -119,13 +119,22 @@ jobs:
       - name: Smoke test the full stack
         run: |
           docker compose up -d
+          # Pass only when every service is wired: gateway reaches Postgres (UP) AND the ai-engine
+          # (reachable; "degraded" is expected because Ollama is not running in CI).
+          ok=""
           for i in $(seq 1 60); do
-            code=$(curl -s -o /tmp/h.json -w '%{http_code}' http://localhost:8080/api/v1/health || true)
-            [ "$code" = "200" ] && break; sleep 5
+            curl -s http://localhost:8080/api/v1/health -o /tmp/h.json || true
+            if jq -e '(.components[] | select(.name=="database") | .status=="UP")
+                      and (.components[] | select(.name=="ai-engine") | .status!="DOWN")' /tmp/h.json >/dev/null 2>&1; then
+              ok=1; break
+            fi
+            sleep 5
           done
           cat /tmp/h.json; echo
-          test "$code" = "200"
-          curl -sf http://localhost:3000/api/health
+          test -n "$ok"
+          echo "--- web BFF"; curl -sf http://localhost:3000/api/health | tee /tmp/w.json; echo
+          jq -e '[.components[].name] | contains(["api-gateway","database","ai-engine"])' /tmp/w.json
+          echo "--- auth boundary"; test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/v1/anything)" = "401"
       - if: failure()
         run: docker compose logs --no-color | tail -200
       - if: always()
