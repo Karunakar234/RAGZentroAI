@@ -54,7 +54,8 @@ export function UsageTable() {
           otherwise. Costs use the prices you configured; local models cost $0.
         </CardDescription>
         {usage.isError && <p role="alert" className="mt-4 text-sm text-bad">{usage.error.message}</p>}
-        <div className="mt-4 overflow-x-auto">
+        {/* keyboard users must be able to scroll the table on narrow screens */}
+        <div className="mt-4 overflow-x-auto" tabIndex={0} role="region" aria-label="Usage by model table">
           <table className="w-full text-left text-sm">
             <thead className="text-xs text-muted">
               <tr>
