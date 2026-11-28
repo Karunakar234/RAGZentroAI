@@ -30,6 +30,9 @@ class DatabaseIntegrationTest {
         registry.add("spring.datasource.url", () -> System.getenv("RAGZ_IT_DB_JDBC_URL"));
         registry.add("spring.datasource.username", () -> System.getenv().getOrDefault("RAGZ_IT_DB_USER", "postgres"));
         registry.add("spring.datasource.password", () -> System.getenv().getOrDefault("RAGZ_IT_DB_PASSWORD", "postgres"));
+        registry.add("spring.flyway.user", () -> System.getenv().getOrDefault("RAGZ_IT_DB_MIGRATION_USER", "postgres"));
+        registry.add("spring.flyway.password",
+            () -> System.getenv().getOrDefault("RAGZ_IT_DB_MIGRATION_PASSWORD", "postgres"));
     }
 
     @Autowired
@@ -45,6 +48,12 @@ class DatabaseIntegrationTest {
                  "SELECT count(*) FROM flyway_schema_history WHERE version = '1' AND success")) {
             rs.next();
             assertThat(rs.getInt(1)).isEqualTo(1);
+        }
+        try (Connection c = dataSource.getConnection();
+             ResultSet rs = c.createStatement().executeQuery(
+                 "SELECT count(*) FROM flyway_schema_history WHERE success")) {
+            rs.next();
+            assertThat(rs.getInt(1)).as("V1..V3 applied").isGreaterThanOrEqualTo(3);
         }
         ComponentHealth health = databaseProbe.check();
         assertThat(health.status()).isEqualTo(ComponentHealth.Status.UP);

@@ -6,17 +6,25 @@ Run locally:  uv run uvicorn ai_engine.main:app --reload --port 8001
 import hmac
 import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Annotated, Literal
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from ai_engine import __version__
 from ai_engine.config import Settings, get_settings
+from ai_engine.db import Database
 from ai_engine.health import CheckResult, HealthCheck, database_check, ollama_check, run_checks
+from ai_engine.llm.api import LlmContext, build_router
+from ai_engine.llm.registry import ProviderRegistry
+from ai_engine.llm.secrets import SecretBox
+from ai_engine.llm.service import ModelService
+from ai_engine.llm.stores import PgProviderStore, PgUsageSink, ProviderStore, UsageSink
+from ai_engine.llm.url_guard import Resolver, system_resolver
 from ai_engine.observability import CorrelationIdMiddleware, configure_logging
 
 log = logging.getLogger("ai_engine")
@@ -43,18 +51,69 @@ def _to_component(r: CheckResult) -> ComponentStatus:
     )
 
 
-def create_app(settings: Settings | None = None, checks: list[HealthCheck] | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    checks: list[HealthCheck] | None = None,
+    *,
+    provider_store: ProviderStore | None = None,
+    usage_sink: UsageSink | None = None,
+    http_client: httpx.AsyncClient | None = None,
+    resolver: Resolver = system_resolver,
+) -> FastAPI:
+    """Build the app. Tests inject fakes; production wires PostgreSQL-backed stores."""
     settings = settings or get_settings()
     settings.validate_for_runtime()
     configure_logging(settings.log_level)
+    allow_private = settings.private_provider_urls_allowed
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        async with httpx.AsyncClient(timeout=settings.health_check_timeout_seconds) as client:
-            app.state.checks = (
-                checks if checks is not None else [database_check(settings), ollama_check(settings, client)]
+        async with AsyncExitStack() as stack:
+            health_client = await stack.enter_async_context(
+                httpx.AsyncClient(timeout=settings.health_check_timeout_seconds)
             )
-            log.info("ai-engine started", extra={})
+            llm_client: httpx.AsyncClient
+            if http_client is not None:
+                llm_client = http_client
+            else:
+                llm_client = await stack.enter_async_context(
+                    httpx.AsyncClient(
+                        timeout=httpx.Timeout(
+                            settings.llm_read_timeout_seconds, connect=settings.llm_connect_timeout_seconds
+                        ),
+                        follow_redirects=False,  # a redirect could bypass the SSRF checks
+                    )
+                )
+            store, sink = provider_store, usage_sink
+            if store is None or sink is None:
+                db = Database(settings.database_url.get_secret_value(), settings.database_pool_max_size)
+                await db.open()
+                stack.push_async_callback(db.close)
+                store = store or PgProviderStore(db)
+                sink = sink or PgUsageSink(db)
+            box = SecretBox(settings.secrets_key_bytes())
+            registry = ProviderRegistry(
+                store=store,
+                client=llm_client,
+                box=box,
+                ollama_base_url=settings.ollama_base_url,
+                allow_private_urls=allow_private,
+                cache_seconds=settings.model_list_cache_seconds,
+                resolver=resolver,
+            )
+            app.state.llm = LlmContext(
+                registry=registry,
+                service=ModelService(registry, sink, settings.llm_first_token_timeout_seconds),
+                store=store,
+                box=box,
+                allow_private_urls=allow_private,
+            )
+            app.state.checks = (
+                checks
+                if checks is not None
+                else [database_check(settings), ollama_check(settings, health_client)]
+            )
+            log.info("ai-engine started")
             yield
 
     is_prod = settings.environment == "production"
@@ -75,6 +134,23 @@ def create_app(settings: Settings | None = None, checks: list[HealthCheck] | Non
             return
         if not x_internal_token or not hmac.compare_digest(x_internal_token, expected.get_secret_value()):
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid internal token")
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(_: Request, exc: RequestValidationError) -> JSONResponse:
+        # Report which fields are wrong, but never echo submitted values (they may hold secrets).
+        errors = [{"loc": list(e.get("loc", [])), "msg": e.get("msg", "")} for e in exc.errors()]
+        return JSONResponse(
+            {
+                "type": "about:blank",
+                "title": "Invalid request",
+                "status": 422,
+                "detail": "The request body is invalid.",
+                "code": "validation_error",
+                "errors": errors,
+            },
+            status_code=422,
+            media_type="application/problem+json",
+        )
 
     @app.exception_handler(Exception)
     async def unhandled(_: Request, exc: Exception) -> JSONResponse:
@@ -101,6 +177,7 @@ def create_app(settings: Settings | None = None, checks: list[HealthCheck] | Non
     async def info() -> dict[str, str]:
         return {"service": "ai-engine", "version": __version__, "environment": settings.environment}
 
+    app.include_router(build_router(require_internal_token))
     return app
 
 

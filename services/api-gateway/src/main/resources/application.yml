@@ -14,6 +14,10 @@ spring:
   flyway:
     # Single source of truth for schema: /database/migrations (copied to /app/migrations in Docker).
     locations: ${RAGZ_MIGRATIONS_LOCATION:filesystem:../../database/migrations}
+    # Migrations run as the schema OWNER; the application itself connects as the least-privilege
+    # role `ragz_app` (datasource above), which cannot bypass row-level security. See V3.
+    user: ${RAGZ_DB_MIGRATION_USER:${RAGZ_DB_USER:ragzentro}}
+    password: ${RAGZ_DB_MIGRATION_PASSWORD:${RAGZ_DB_PASSWORD:ragzentro}}
 
 server:
   port: ${PORT:8080}
@@ -49,9 +53,16 @@ springdoc:
 
 ragz:
   version: "@project.version@"
+  environment: ${RAGZ_ENVIRONMENT:development}
   ai-engine:
     base-url: ${RAGZ_AI_ENGINE_URL:http://localhost:8001}
     internal-token: ${RAGZ_INTERNAL_API_TOKEN:}
     timeout: 3s
+    request-timeout: 5m
+  security:
+    # Bootstrap API key (>= 32 chars), sent as "Authorization: Bearer <key>". Replaced by OIDC in v0.18.
+    api-key: ${RAGZ_API_KEY:}
+    # Development-only feature flag: unauthenticated API calls act as the default organization.
+    dev-open: ${RAGZ_AUTH_DEV_OPEN:false}
   web:
     allowed-origins: ${RAGZ_WEB_ORIGINS:http://localhost:3000}

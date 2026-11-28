@@ -1,10 +1,15 @@
 """Typed configuration loaded from environment variables (prefix RAGZ_)."""
 
+import base64
+import binascii
 from functools import lru_cache
 from typing import Literal
+from uuid import UUID
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+DEFAULT_ORGANIZATION_ID = UUID("00000000-0000-0000-0000-000000000001")
 
 
 class Settings(BaseSettings):
@@ -15,19 +20,54 @@ class Settings(BaseSettings):
 
     # SecretStr keeps credentials out of repr(), logs and error messages.
     database_url: SecretStr = SecretStr("postgresql://ragzentro:ragzentro@localhost:5432/ragzentro")
+    database_pool_max_size: int = Field(default=10, ge=1, le=100)
     ollama_base_url: str = "http://localhost:11434"
 
     # Shared secret the api-gateway sends in `X-Internal-Token`. Required in production.
     internal_api_token: SecretStr | None = None
 
+    # 32-byte key (base64) for AES-256-GCM encryption of provider API keys at rest.
+    # Generate: python -c "import os,base64;print(base64.b64encode(os.urandom(32)).decode())"
+    secrets_key: SecretStr | None = None
+
+    # SSRF policy for user-supplied provider URLs. Private/loopback addresses are needed for
+    # local LLM servers (Ollama, LM Studio) in development, and are refused in production
+    # unless explicitly allowed. Link-local/cloud-metadata addresses are always refused.
+    allow_private_provider_urls: bool | None = None
+
     health_check_timeout_seconds: float = Field(default=2.0, gt=0, le=30)
+    llm_connect_timeout_seconds: float = Field(default=5.0, gt=0, le=60)
+    llm_read_timeout_seconds: float = Field(default=120.0, gt=0, le=900)
+    # Time allowed for a provider to produce its FIRST token before we fall back to the next model.
+    llm_first_token_timeout_seconds: float = Field(default=60.0, gt=0, le=600)
+    model_list_cache_seconds: float = Field(default=60.0, ge=0, le=3600)
+
+    @property
+    def private_provider_urls_allowed(self) -> bool:
+        if self.allow_private_provider_urls is not None:
+            return self.allow_private_provider_urls
+        return self.environment != "production"
+
+    def secrets_key_bytes(self) -> bytes | None:
+        if self.secrets_key is None:
+            return None
+        try:
+            raw = base64.b64decode(self.secrets_key.get_secret_value(), validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise ValueError("RAGZ_SECRETS_KEY must be base64") from exc
+        if len(raw) != 32:
+            raise ValueError("RAGZ_SECRETS_KEY must decode to exactly 32 bytes")
+        return raw
 
     def validate_for_runtime(self) -> None:
-        """Fail fast on insecure production configuration."""
+        """Fail fast on insecure or invalid configuration."""
+        self.secrets_key_bytes()  # raises on a malformed key in any environment
         if self.environment == "production":
             token = self.internal_api_token.get_secret_value() if self.internal_api_token else ""
             if len(token) < 32:
                 raise ValueError("RAGZ_INTERNAL_API_TOKEN must be set (>= 32 chars) in production")
+            if self.secrets_key is None:
+                raise ValueError("RAGZ_SECRETS_KEY must be set in production")
 
 
 @lru_cache

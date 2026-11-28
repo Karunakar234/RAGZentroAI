@@ -16,8 +16,11 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-ragzentro}
       POSTGRES_USER: ${POSTGRES_USER:-ragzentro}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      RAGZ_DB_APP_PASSWORD: ${RAGZ_DB_APP_PASSWORD:?set RAGZ_DB_APP_PASSWORD in .env}
     ports: ["127.0.0.1:${POSTGRES_PORT:-5432}:5432"]   # bound to localhost only
-    volumes: [pgdata:/var/lib/postgresql/data]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infrastructure/postgres/init:/docker-entrypoint-initdb.d:ro   # creates the ragz_app role
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -30,9 +33,11 @@ services:
     environment:
       RAGZ_ENVIRONMENT: ${RAGZ_ENVIRONMENT:-development}
       RAGZ_LOG_LEVEL: ${RAGZ_LOG_LEVEL:-INFO}
-      RAGZ_DATABASE_URL: postgresql://${POSTGRES_USER:-ragzentro}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-ragzentro}
+      # least-privilege role: row-level security applies (never the superuser)
+      RAGZ_DATABASE_URL: postgresql://ragz_app:${RAGZ_DB_APP_PASSWORD}@postgres:5432/${POSTGRES_DB:-ragzentro}
       RAGZ_OLLAMA_BASE_URL: ${RAGZ_OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       RAGZ_INTERNAL_API_TOKEN: ${RAGZ_INTERNAL_API_TOKEN:-}
+      RAGZ_SECRETS_KEY: ${RAGZ_SECRETS_KEY:-}
     extra_hosts: ["host.docker.internal:host-gateway"]
     ports: ["127.0.0.1:${AI_ENGINE_PORT:-8001}:8001"]
     depends_on:
@@ -45,8 +50,13 @@ services:
       dockerfile: services/api-gateway/Dockerfile
     environment:
       RAGZ_DB_JDBC_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-ragzentro}
-      RAGZ_DB_USER: ${POSTGRES_USER:-ragzentro}
-      RAGZ_DB_PASSWORD: ${POSTGRES_PASSWORD}
+      RAGZ_DB_USER: ragz_app                              # runtime: least privilege
+      RAGZ_DB_PASSWORD: ${RAGZ_DB_APP_PASSWORD}
+      RAGZ_DB_MIGRATION_USER: ${POSTGRES_USER:-ragzentro}  # Flyway only: schema owner
+      RAGZ_DB_MIGRATION_PASSWORD: ${POSTGRES_PASSWORD}
+      RAGZ_ENVIRONMENT: ${RAGZ_ENVIRONMENT:-development}
+      RAGZ_API_KEY: ${RAGZ_API_KEY:-}
+      RAGZ_AUTH_DEV_OPEN: ${RAGZ_AUTH_DEV_OPEN:-false}
       RAGZ_AI_ENGINE_URL: http://ai-engine:8001
       RAGZ_INTERNAL_API_TOKEN: ${RAGZ_INTERNAL_API_TOKEN:-}
       RAGZ_WEB_ORIGINS: ${RAGZ_WEB_ORIGINS:-http://localhost:3000}
@@ -60,6 +70,7 @@ services:
     build: ./apps/web
     environment:
       RAGZ_API_URL: http://api-gateway:8080
+      RAGZ_API_KEY: ${RAGZ_API_KEY:-}   # server-side only; never sent to the browser
     ports: ["127.0.0.1:${WEB_PORT:-3000}:3000"]
     depends_on: [api-gateway]
 

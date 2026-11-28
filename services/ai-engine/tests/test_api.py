@@ -9,6 +9,7 @@ from ai_engine.config import Settings
 from ai_engine.health import CheckResult, HealthCheck
 from ai_engine.main import create_app
 from ai_engine.observability import JsonFormatter, correlation_id_var, resolve_correlation_id
+from tests.fakes import FakeSink, FakeStore
 
 
 def fixed(name: str, status: str, required: bool) -> HealthCheck:
@@ -21,7 +22,13 @@ def fixed(name: str, status: str, required: bool) -> HealthCheck:
 
 
 def client(checks: list[HealthCheck], **settings: object) -> TestClient:
-    return TestClient(create_app(Settings(environment="test", **settings), checks=checks))  # type: ignore[arg-type]
+    app = create_app(
+        Settings(environment="test", **settings),  # type: ignore[arg-type]
+        checks=checks,
+        provider_store=FakeStore(),
+        usage_sink=FakeSink(),
+    )
+    return TestClient(app)
 
 
 def test_liveness_never_touches_dependencies() -> None:
@@ -83,7 +90,15 @@ def test_production_requires_strong_token_and_hides_docs() -> None:
         create_app(Settings(environment="production"), checks=[])
     with pytest.raises(ValueError):
         create_app(Settings(environment="production", internal_api_token=SecretStr("short")), checks=[])
-    app = create_app(Settings(environment="production", internal_api_token=SecretStr("p" * 40)), checks=[])
+    with pytest.raises(ValueError, match="SECRETS_KEY"):
+        create_app(Settings(environment="production", internal_api_token=SecretStr("p" * 40)), checks=[])
+    key = SecretStr("A" * 43 + "=")  # base64 of 32 bytes
+    app = create_app(
+        Settings(environment="production", internal_api_token=SecretStr("p" * 40), secrets_key=key),
+        checks=[],
+        provider_store=FakeStore(),
+        usage_sink=FakeSink(),
+    )
     with TestClient(app) as c:
         assert c.get("/docs").status_code == 404 and c.get("/openapi.json").status_code == 404
 
@@ -96,7 +111,9 @@ def test_secrets_never_appear_in_settings_repr() -> None:
 
 
 def test_unhandled_errors_return_generic_message() -> None:
-    app = create_app(Settings(environment="test"), checks=[])
+    app = create_app(
+        Settings(environment="test"), checks=[], provider_store=FakeStore(), usage_sink=FakeSink()
+    )
 
     @app.get("/boom")
     async def boom() -> None:

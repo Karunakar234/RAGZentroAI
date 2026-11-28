@@ -2,6 +2,8 @@ package ai.ragzentro.gateway.config;
 
 import java.util.List;
 
+import ai.ragzentro.gateway.security.ApiKeyAuthenticationFilter;
+
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -13,6 +15,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
@@ -21,8 +24,8 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 /**
  * Deny-by-default security.
  *
- * <p>v0.1 exposes only health and API documentation publicly; every other route returns 401 until
- * OAuth2/OIDC resource-server authentication lands (see ROADMAP). The API is stateless and does not
+ * <p>Public: health and API documentation. Everything else requires authentication; v0.2 accepts a
+ * bootstrap API key (see {@link ApiKeyAuthenticationFilter}) until OAuth2/OIDC lands in v0.18. The API is stateless and does not
  * use cookies, so CSRF protection is not applicable and is disabled.
  */
 @Configuration
@@ -34,7 +37,7 @@ public class SecurityConfig {
     };
 
     @Bean
-    SecurityFilterChain apiSecurity(HttpSecurity http) throws Exception {
+    SecurityFilterChain apiSecurity(HttpSecurity http, RagzProperties props) throws Exception {
         http
             .csrf(AbstractHttpConfigurer::disable)
             // withDefaults() resolves the bean NAMED "corsConfigurationSource" (below). Injecting by type is
@@ -50,6 +53,8 @@ public class SecurityConfig {
                         + "script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'"))
                 .frameOptions(f -> f.deny()))
             .exceptionHandling(e -> e.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
+            // Constructed here (not a @Component) so it runs only inside the security chain.
+            .addFilterBefore(new ApiKeyAuthenticationFilter(props), AnonymousAuthenticationFilter.class)
             .authorizeHttpRequests(a -> a
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 .requestMatchers(HttpMethod.GET, PUBLIC_GET).permitAll()

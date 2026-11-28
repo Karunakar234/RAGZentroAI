@@ -1,7 +1,7 @@
 # infrastructure
 
-**Status: planned. Not implemented yet** (target milestone: v0.19).
+- `postgres/init/01-app-role.sh`: runs on first start of an empty Postgres volume and creates the
+  least-privilege `ragz_app` login role (password from `RAGZ_DB_APP_PASSWORD`). Services connect as this
+  role. Only migrations run as the owner/superuser. See `database/migrations/V3__application_role.sql`.
 
-Kubernetes manifests, Grafana dashboards, Prometheus config (Docker Compose lives at the repo root).
-
-See [ROADMAP.md](../ROADMAP.md) and [IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md).
+Planned: Kubernetes manifests, Grafana dashboards, Prometheus config (v0.19).

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "feat/**", "fix/**"]
   pull_request:
 
 permissions:
@@ -48,13 +48,46 @@ jobs:
       - run: uv sync --frozen
       - run: uv run ruff check . && uv run ruff format --check .
       - run: uv run mypy
-      - name: Apply schema for integration tests
-        run: for f in ../../database/migrations/V*__*.sql; do psql "$DB" -v ON_ERROR_STOP=1 -q -f "$f"; done
+      - name: Apply schema; give the least-privilege app role a login
+        run: |
+          for f in $(ls ../../database/migrations/V*__*.sql | sort -V); do psql "$DB" -v ON_ERROR_STOP=1 -q -f "$f"; done
+          psql "$DB" -v ON_ERROR_STOP=1 -c "ALTER ROLE ragz_app LOGIN PASSWORD 'ci-app'"
         env: { DB: "postgresql://postgres:postgres@localhost:5432/ragz_test" }
-      - run: uv run pytest --cov --cov-report=term --cov-fail-under=85
-        env: { RAGZ_TEST_DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/ragz_test" }
+      - name: Tests (integration tests connect as ragz_app, so row-level security is enforced)
+        run: uv run pytest --cov --cov-report=term --cov-fail-under=85
+        env:
+          RAGZ_TEST_DATABASE_URL: "postgresql://ragz_app:ci-app@localhost:5432/ragz_test"
+          RAGZ_TEST_ADMIN_DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/ragz_test"
       - name: Dependency vulnerability scan
         run: uv export --frozen --format requirements-txt --no-hashes > /tmp/req.txt && uvx pip-audit -r /tmp/req.txt
+
+  llm-e2e:
+    name: Real LLM end-to-end (Ollama)
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: services/ai-engine } }
+    env:
+      CHAT_MODEL: qwen3:0.6b
+      EMBED_MODEL: all-minilm
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      - name: Install and start Ollama
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          (ollama serve > /tmp/ollama.log 2>&1 &)
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:11434/api/version && break; sleep 1; done
+      - name: Pull tiny models
+        run: ollama pull "$CHAT_MODEL" && ollama pull "$EMBED_MODEL"
+      - run: uv sync --frozen
+      - name: Live tests against a real model (fails instead of skipping if Ollama is missing)
+        run: uv run pytest tests/test_llm_ollama_live.py -v -m ollama
+        env:
+          RAGZ_REQUIRE_OLLAMA: "1"
+          RAGZ_TEST_OLLAMA_URL: http://127.0.0.1:11434
+          RAGZ_TEST_CHAT_MODEL: ${{ env.CHAT_MODEL }}
+          RAGZ_TEST_EMBED_MODEL: ${{ env.EMBED_MODEL }}
+      - if: failure()
+        run: tail -50 /tmp/ollama.log
 
   api-gateway:
     name: api-gateway (Java)
@@ -114,7 +147,13 @@ jobs:
     needs: [ai-engine, api-gateway, web]
     steps:
       - uses: actions/checkout@v5
-      - run: cp .env.example .env && sed -i 's/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=ci-only/' .env
+      - name: Configure secrets for the smoke test
+        run: |
+          cp .env.example .env
+          sed -i 's/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=ci-only/' .env
+          sed -i 's/^RAGZ_DB_APP_PASSWORD=.*/RAGZ_DB_APP_PASSWORD=ci-app-only/' .env
+          sed -i 's/^RAGZ_API_KEY=.*/RAGZ_API_KEY=ci-api-key-0123456789-abcdefghijklmnop/' .env
+          sed -i "s|^RAGZ_SECRETS_KEY=.*|RAGZ_SECRETS_KEY=$(python3 -c 'import os,base64;print(base64.b64encode(os.urandom(32)).decode())')|" .env
       - run: docker compose build
       - name: Smoke test the full stack
         run: |
@@ -135,6 +174,20 @@ jobs:
           echo "--- web BFF"; curl -sf http://localhost:3000/api/health | tee /tmp/w.json; echo
           jq -e '[.components[].name] | contains(["api-gateway","database","ai-engine"])' /tmp/w.json
           echo "--- auth boundary"; test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/v1/anything)" = "401"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/v1/models)" = "401"
+          echo "--- ai-engine connects as a role that cannot bypass row-level security"
+          curl -s http://localhost:8001/health/ready | tee /tmp/ai.json; echo
+          jq -e '.components[] | select(.name=="database") | .details.rls_enforced == true' /tmp/ai.json
+          echo "--- authenticated model API through gateway -> ai-engine"
+          AUTH="Authorization: Bearer ci-api-key-0123456789-abcdefghijklmnop"
+          curl -sf -H "$AUTH" http://localhost:8080/api/v1/models | tee /tmp/m.json; echo
+          jq -e '.providers[] | select(.name=="ollama")' /tmp/m.json
+          curl -sf -H "$AUTH" -H 'Content-Type: application/json' -X POST http://localhost:8080/api/v1/providers \
+            -d '{"name":"smoke","base_url":"https://api.example.com/v1","api_key":"sk-smoke-test-key-123456"}' | tee /tmp/p.json; echo
+          jq -e '.has_api_key == true and (tostring | contains("sk-smoke") | not)' /tmp/p.json
+          echo "--- the plaintext key is not in the database"
+          test "$(docker compose exec -T postgres psql -U ragzentro -d ragzentro -tAc \
+            "select count(*) from model_providers where encode(api_key_ciphertext,'escape') like '%sk-smoke%'")" = "0"
       - if: failure()
         run: docker compose logs --no-color | tail -200
       - if: always()

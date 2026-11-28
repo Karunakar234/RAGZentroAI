@@ -72,6 +72,23 @@ def test_database_up_with_pgvector() -> None:
     r = asyncio.run(database_check(Settings(database_url=SecretStr(DB_URL)))())
     assert r.status == "up", r.details
     assert str(r.details["pgvector"]).count(".") >= 1
+    assert r.details["rls_enforced"] is True, "tests must connect as the non-superuser app role"
+
+
+ADMIN_URL = os.getenv("RAGZ_TEST_ADMIN_DATABASE_URL")
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not ADMIN_URL, reason="RAGZ_TEST_ADMIN_DATABASE_URL not set")
+def test_superuser_connection_is_flagged_and_refused_in_production() -> None:
+    assert ADMIN_URL
+    dev = asyncio.run(database_check(Settings(database_url=SecretStr(ADMIN_URL)))())
+    assert dev.status == "up" and dev.details["rls_enforced"] is False
+    prod = Settings(
+        environment="production", database_url=SecretStr(ADMIN_URL), internal_api_token=SecretStr("t" * 40)
+    )
+    r = asyncio.run(database_check(prod)())
+    assert r.status == "down" and "row-level security" in str(r.details["error"])
 
 
 @pytest.mark.integration

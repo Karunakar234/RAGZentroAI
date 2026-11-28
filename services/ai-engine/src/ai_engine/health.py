@@ -57,15 +57,33 @@ def database_check(settings: Settings) -> HealthCheck:
         async with await psycopg.AsyncConnection.connect(
             conninfo, connect_timeout=max(1, int(settings.health_check_timeout_seconds))
         ) as conn:
-            cur = await conn.execute("SELECT extversion FROM pg_extension WHERE extname = 'vector'")
+            cur = await conn.execute(
+                """SELECT (SELECT extversion FROM pg_extension WHERE extname = 'vector'),
+                          NOT (r.rolsuper OR r.rolbypassrls)
+                   FROM pg_roles r WHERE r.rolname = current_user"""
+            )
             row = await cur.fetchone()
-            return {"pgvector": row[0] if row else "missing"}
+            if row is None:
+                return {"pgvector": "missing", "rls_enforced": False}
+            return {"pgvector": row[0] or "missing", "rls_enforced": bool(row[1])}
 
     async def check() -> CheckResult:
         result = await _timed("database", True, settings.health_check_timeout_seconds, probe)
-        if result.status == "up" and result.details.get("pgvector") == "missing":
+        if result.status != "up":
+            return result
+        if result.details.get("pgvector") == "missing":
             return CheckResult(
                 result.name, "down", True, result.latency_ms, {"error": "pgvector extension missing"}
+            )
+        # A superuser / BYPASSRLS connection silently disables tenant isolation. Never serve
+        # production traffic like that; in development, report it so it is visible.
+        if result.details.get("rls_enforced") is False and settings.environment == "production":
+            return CheckResult(
+                result.name,
+                "down",
+                True,
+                result.latency_ms,
+                {"error": "database role bypasses row-level security; connect as ragz_app"},
             )
         return result
 

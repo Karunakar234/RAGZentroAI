@@ -1,17 +1,28 @@
 -- Behavioural checks for the schema. Every block raises an exception on failure.
-DROP ROLE IF EXISTS ragz_app_check;
--- Runs as a NON-owner role so RLS is exercised exactly as the application will see it.
+-- Data checks run AS the real application role `ragz_app` (created by V3), so RLS and grants are
+-- exercised exactly as the services experience them.
 
-CREATE ROLE ragz_app_check NOLOGIN;
-GRANT USAGE ON SCHEMA public TO ragz_app_check;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ragz_app_check;
+-- 0. the application role cannot bypass row-level security
+DO $$
+DECLARE r record;
+BEGIN
+  SELECT rolsuper, rolbypassrls, rolcreaterole, rolcreatedb INTO r FROM pg_roles WHERE rolname = 'ragz_app';
+  IF NOT FOUND THEN RAISE EXCEPTION 'role ragz_app missing'; END IF;
+  IF r.rolsuper OR r.rolbypassrls OR r.rolcreaterole OR r.rolcreatedb THEN
+    RAISE EXCEPTION 'ragz_app has privileges that bypass RLS or allow escalation';
+  END IF;
+  IF NOT has_table_privilege('ragz_app', 'model_usage', 'INSERT') THEN RAISE EXCEPTION 'ragz_app lacks INSERT'; END IF;
+  IF has_table_privilege('ragz_app', 'audit_events', 'UPDATE') OR has_table_privilege('ragz_app', 'audit_events', 'DELETE') THEN
+    RAISE EXCEPTION 'audit_events must be append-only for ragz_app';
+  END IF;
+END $$;
 
 -- Seed two tenants as the owner (organizations has no RLS).
 INSERT INTO organizations (id, name, slug) VALUES
   ('00000000-0000-0000-0000-00000000000a', 'Tenant A', 'tenant-a'),
   ('00000000-0000-0000-0000-00000000000b', 'Tenant B', 'tenant-b');
 
-SET ROLE ragz_app_check;
+SET ROLE ragz_app;
 
 -- Tenant A writes data
 SET app.current_org = '00000000-0000-0000-0000-00000000000a';
@@ -89,6 +100,63 @@ BEGIN
   IF (SELECT count(*) FROM document_chunks) <> 0 THEN RAISE EXCEPTION 'chunks not cleaned up on document delete'; END IF;
 END $$;
 
+-- ---------------------------------------------------------------- V2: model gateway
+-- 8. default organization is seeded (organizations has no RLS)
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM organizations WHERE id = '00000000-0000-0000-0000-000000000001' AND slug = 'default') THEN
+    RAISE EXCEPTION 'default organization missing';
+  END IF;
+END $$;
+
+-- 9. providers and usage are tenant-isolated
+SET app.current_org = '00000000-0000-0000-0000-00000000000a';
+INSERT INTO model_providers (organization_id, name, kind, base_url, api_key_ciphertext, api_key_nonce, api_key_hint)
+  VALUES ('00000000-0000-0000-0000-00000000000a', 'groq', 'openai_compatible', 'https://api.groq.com/openai/v1',
+          '\xdeadbeef', '\x000102030405060708090a0b', '…beef');
+INSERT INTO model_usage (organization_id, provider, model, operation, status, prompt_tokens, completion_tokens)
+  VALUES ('00000000-0000-0000-0000-00000000000a', 'groq', 'llama', 'chat', 'success', 10, 20);
+SET app.current_org = '00000000-0000-0000-0000-00000000000b';
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM model_providers) <> 0 OR (SELECT count(*) FROM model_usage) <> 0 THEN
+    RAISE EXCEPTION 'RLS leak: tenant B can read tenant A providers/usage';
+  END IF;
+END $$;
+
+-- 10. constraints: ciphertext and nonce must be set together; provider names are slug-like
+SET app.current_org = '00000000-0000-0000-0000-00000000000a';
+DO $$
+BEGIN
+  BEGIN
+    INSERT INTO model_providers (organization_id, name, kind, base_url, api_key_ciphertext)
+      VALUES ('00000000-0000-0000-0000-00000000000a', 'half', 'openai_compatible', 'https://x', '\x01');
+    RAISE EXCEPTION 'ciphertext without nonce accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO model_providers (organization_id, name, kind, base_url)
+      VALUES ('00000000-0000-0000-0000-00000000000a', 'Bad Name!', 'openai_compatible', 'https://x');
+    RAISE EXCEPTION 'invalid provider name accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO model_providers (organization_id, name, kind, base_url)
+      VALUES ('00000000-0000-0000-0000-00000000000a', 'ftp-thing', 'openai_compatible', 'file:///etc/passwd');
+    RAISE EXCEPTION 'non-http base_url accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+END $$;
+
+-- 11. audit events are append-only for the application
+INSERT INTO audit_events (organization_id, actor, action) VALUES ('00000000-0000-0000-0000-00000000000a', 'test', 'check');
+DO $$
+BEGIN
+  BEGIN
+    DELETE FROM audit_events;
+    RAISE EXCEPTION 'ragz_app could delete audit events';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END $$;
+
 RESET ROLE;
-DROP OWNED BY ragz_app_check;
-DROP ROLE ragz_app_check;
