@@ -157,7 +157,9 @@ jobs:
           sed -i "s|^RAGZ_SECRETS_KEY=.*|RAGZ_SECRETS_KEY=$(python3 -c 'import os,base64;print(base64.b64encode(os.urandom(32)).decode())')|" .env
       - run: docker compose build
       - name: Smoke test the full stack
+        shell: bash
         run: |
+          set -euo pipefail   # make a failing curl in a pipeline fail the step
           docker compose up -d
           # Pass only when every service is wired: gateway reaches Postgres (UP) AND the ai-engine
           # (reachable; "degraded" is expected because Ollama is not running in CI).
@@ -184,7 +186,7 @@ jobs:
           curl -sf -H "$AUTH" http://localhost:8080/api/v1/models | tee /tmp/m.json; echo
           jq -e '.providers[] | select(.name=="ollama")' /tmp/m.json
           curl -sf -H "$AUTH" -H 'Content-Type: application/json' -X POST http://localhost:8080/api/v1/providers \
-            -d '{"name":"smoke","base_url":"https://api.example.com/v1","api_key":"sk-smoke-test-key-123456"}' | tee /tmp/p.json; echo
+            -d '{"name":"smoke","base_url":"https://api.groq.com/openai/v1","api_key":"sk-smoke-test-key-123456"}' | tee /tmp/p.json; echo
           jq -e '.has_api_key == true and (tostring | contains("sk-smoke") | not)' /tmp/p.json
           echo "--- the ai-engine rejects calls without the internal token (gateway is the only way in)"
           test "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Organization-ID: 00000000-0000-0000-0000-000000000001' http://localhost:8001/v1/models)" = "401"
