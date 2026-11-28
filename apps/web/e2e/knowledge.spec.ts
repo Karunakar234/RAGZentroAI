@@ -114,6 +114,9 @@ test("unsupported files are rejected in the browser with a clear message", async
   await mockApi(page);
   await page.route(`**/api/knowledge-bases/${KB_ID}/documents**`, (r) => r.fulfill({ json: { data: [] } }));
   await page.goto(`/knowledge/${KB_ID}`);
+  // Wait for client data (proves hydration) before choosing a file; otherwise the change can land
+  // before React attaches the handler (seen once on a CI mobile run).
+  await expect(page.getByText("No documents yet.")).toBeVisible();
   await page.getByLabel("Choose files to upload").setInputFiles({ name: "tool.exe", mimeType: "application/octet-stream", buffer: Buffer.from("MZ") });
   await expect(page.getByText(/tool\.exe: unsupported type/)).toBeVisible();
 });

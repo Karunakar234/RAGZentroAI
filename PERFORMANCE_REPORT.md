@@ -1,8 +1,29 @@
 # Performance Report
 
-_Version 0.2.0 · 2026-11-28 · Sandbox: Linux x86_64, 16 vCPU, 7 GB RAM. Loopback, single client, sequential requests; no load testing yet._
+_Version 0.3.0 · 2026-11-28 · Sandbox: Linux x86_64, 16 vCPU, 7 GB RAM. Loopback, single client, sequential requests; no load testing yet._
 
-## Measured
+## v0.3 measurements (ingestion)
+| Measurement | Method | Result |
+|---|---|---|
+| Extract + chunk, Markdown | 2.25 MB synthetic file, 4,000 chunks (1000/150), best of 3, local | **64 ms** |
+| Extract + chunk, DOCX | 0.39 MB, 1,800 chunks, best of 3 | **43 ms** |
+| Extract + chunk, PDF (pypdf) | 0.20 MB, 300 pages, 300 chunks, best of 3 | **145 ms** (~0.5 ms/page) |
+| Full pipeline in CI with a real embedding model | 155-byte Markdown → 2 chunks with Ollama `all-minilm` on a CPU runner, through gateway → engine → worker | indexed **≤ 2.1 s** after the upload response (upper bound from log timestamps: detected on the second 2-s poll) |
+| Search preview with real embeddings (CI) | 1 query, k=2, HNSW (384-d) | returned correctly; latency not measured |
+
+**Interpretation:** parsing and chunking are not the bottleneck (tens of milliseconds per MB). Ingestion time will be dominated by embedding (one model call per 32 chunks). For a CPU-only local model that is roughly seconds per hundred chunks; this is **not yet measured** and is the next benchmark to add.
+
+**Design choices for scale:** constant memory for uploads in the gateway and ai-engine (streaming + temp file); extraction runs in a thread so the event loop stays responsive; `SKIP LOCKED` lets several workers or replicas share the queue; chunks are written with one `executemany` in the same transaction that swaps versions; the UI polls only while a job is in flight.
+
+### Not measured yet
+| Item | Plan |
+|---|---|
+| Embedding throughput (chunks/s) per model and batch size | benchmark script in `benchmarks/` with a local model (v0.4) |
+| Insert throughput and HNSW build cost at 100k+ chunks | load test (v0.5, with hybrid retrieval) |
+| Search latency at scale (p50/p95 vs. corpus size) | v0.5 |
+| Web BFF memory under concurrent 50 MB uploads (it buffers) | fix by streaming (v0.3.x), then measure |
+
+## v0.2 measurements
 | Measurement | Method | Result |
 |---|---|---|
 | ai-engine **gateway overhead**, non-streaming chat | 300 requests through the full app (routing, adapter, accounting, JSON) against an instant fake provider; usage sink in memory | p50 **3.78 ms**, p95 5.50 ms |

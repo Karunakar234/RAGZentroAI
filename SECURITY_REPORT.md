@@ -1,8 +1,31 @@
 # Security Report
 
-_Version 0.2.0 · 2026-11-28_
+_Version 0.3.0 · 2026-11-28_
 
-## Vulnerabilities identified this iteration
+## v0.3 review (document ingestion)
+Uploaded documents are untrusted input. They are parsed by libraries, stored on disk and later fed to LLMs. The threat model and controls for v0.3:
+
+| Threat | Control (verified) | Evidence |
+|---|---|---|
+| Spoofed file types (an executable renamed `.pdf`) | Type is decided by content (magic bytes, DOCX structure, UTF-8/NUL check); a mismatch returns 415 and nothing is stored | unit tests; **CI smoke (fake PDF → 415)** |
+| ZIP bombs / oversized archives | DOCX: ≤ 5,000 entries and ≤ 200 MB expanded size, checked from the central directory before reading | unit |
+| XML entity expansion ("billion laughs") and external entities | DOCX XML is parsed with `defusedxml`; DTD entities are refused | unit (`test_docx_rejects_entity_expansion`) |
+| Huge documents exhausting memory/CPU | Upload ≤ 50 MiB (gateway checks Content-Length; engine counts streamed bytes); ≤ 2,000 PDF pages; ≤ 5 M extracted characters; extraction timeout (120 s) in a worker thread | unit + integration (413) |
+| Encrypted PDFs / Office files | Rejected with a clear message | unit |
+| Path traversal through file names | Names are display-only; NFC-normalized, control characters stripped, path components removed. Storage keys are generated (`org/doc/vN/random`), must match a strict regex and must resolve inside the storage root; the database also checks the key format | unit (`test_storage_keys_cannot_escape_root`, `test_clean_filename`) |
+| Cross-tenant access to documents, chunks or search | Every new table has forced RLS; every engine query runs in `Database.tenant(org)`; the org comes from the gateway principal | integration (`test_tenants_are_isolated`: 404 on every route incl. upload and search) |
+| Worker functions as a privilege-escalation path | Only two `SECURITY DEFINER` functions, with a fixed `search_path`, `EXECUTE` revoked from PUBLIC, returning only `(job_id, organization_id)`; all document reads/writes happen afterwards under RLS | `checks.sql` 15–17 |
+| Leaking internals in errors | Extraction errors map to fixed codes/messages; unexpected errors are stored as "Processing failed unexpectedly" (no traceback or exception text); provider errors use v0.2's typed mapping | integration (`Traceback` absent) |
+| Deleted data lingering | Deleting a document or knowledge base removes chunks, embeddings, versions, jobs and the stored files | integration + **CI smoke** |
+| Stored XSS via document content | Chunk text and file names are rendered as React text, never HTML | code review; E2E renders content as text |
+
+### New findings
+| ID | Finding | Severity | Status |
+|---|---|---|---|
+| SEC-004 | Version numbers were derived from the *indexed* version, so a second re-upload while the first was still pending collided with it (unique violation → 500) | Low (availability) | **Resolved** before release: the next version is derived from `document_versions`; regression test added |
+| SEC-005 | A job for an older version could finish after a newer upload and overwrite its chunks (stale data served) | Medium (integrity) | **Resolved** before release: completion locks the document and is cancelled unless its version is the newest; regression test added |
+
+## Vulnerabilities identified in v0.2
 | ID | Finding | Severity | Impact | Status |
 |---|---|---|---|---|
 | SEC-001 | Services connected to PostgreSQL as the superuser `POSTGRES_USER`. Superusers bypass row-level security even with `FORCE ROW LEVEL SECURITY`, so **tenant isolation was not enforced for service connections**. This included the v0.1 Compose stack, but v0.1 served no tenant data, so there was no exposure in practice | High | Cross-tenant read/write once tenant data exists | **Resolved**: V3 creates `ragz_app` (NOSUPERUSER, NOBYPASSRLS); services connect as it and migrations run as owner; readiness reports `rls_enforced` and fails in production if false; verified in CI with real containers |
@@ -30,7 +53,10 @@ _Version 0.2.0 · 2026-11-28_
 | A single bootstrap API key means a single tenant; no per-user identity, RBAC or key-rotation API | High (multi-user deployments) | OIDC + RBAC + scoped API keys (v0.18). Until then, deploy single-tenant and keep the key secret |
 | No rate limiting or spending limits on model calls | Medium | v0.18 (rate limits per key/org) and budget limits using `model_usage` |
 | DNS rebinding window between URL validation and connection | Medium | Pin validated IPs per request (custom transport), v0.18 |
-| Prompt-injection defences, PII redaction and tool-permission guardrails not built yet (no tools or RAG yet, so limited exposure) | Medium (from v0.4) | `packages/guardrails` alongside v0.4–v0.8 |
+| Prompt-injection defences, PII redaction and tool-permission guardrails not built yet. v0.3 stores untrusted document text that v0.4 will pass to LLMs | **High from v0.4** | v0.4 must ship with retrieved text delimited as data, injection test cases and "insufficient evidence" behaviour (acceptance criterion 6) |
+| Uploads are not malware-scanned (they are never executed or served back, only parsed) | Low | Optional ClamAV hook (v0.18) |
+| No per-organization storage quota or upload rate limit | Medium | v0.18 |
+| PDF parsing relies on `pypdf` (pure Python); a crafted PDF could still be slow within the 120 s timeout | Low | Timeout + page/char limits today; process isolation for parsers (v0.10) |
 | Losing `RAGZ_SECRETS_KEY` makes stored provider keys unrecoverable; no key rotation yet | Medium (ops) | Key versioning + re-encryption command (v0.18) |
 | Web has no Content-Security-Policy yet (needs nonces) | Medium | v0.15 |
 | Java dependencies not vulnerability-scanned | Medium | Add Dependabot / OWASP dependency-check (next Audit) |

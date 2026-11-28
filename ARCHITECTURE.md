@@ -42,13 +42,27 @@ Model ids are `<provider>/<model>`, e.g. `ollama/qwen3:8b` or `groq/llama-3.3-70
 | owner (`POSTGRES_USER`, superuser in Docker) | Flyway migrations only | everything |
 | `ragz_app` | api-gateway runtime, ai-engine | read/write data, **subject to RLS**; append-only audit events; no DDL |
 
+## Document ingestion (v0.3)
+```
+browser ──raw bytes──▶ web BFF ──▶ gateway (Content-Length ≤ 50 MiB, streamed) ──▶ ai-engine
+  ai-engine: stream to temp file (SHA-256 + size) → detect type by content → dedupe/version
+             → document_versions + ingestion_jobs (queued) → move file to storage → 202
+  worker:    claim_ingestion_job() [SECURITY DEFINER, SKIP LOCKED] → tenant(org) →
+             extract (thread, timeout) → chunk (structure-aware) → embed (batches of 32 via ModelService)
+             → one transaction: lock doc, verify newest version, replace chunks, mark indexed
+  janitor:   requeue_stale_ingestion_jobs() for jobs whose heartbeat stopped
+```
+- Files live on a volume under generated keys `org/document/vN/random` (ADR-016). Chunks keep `page_number`, the heading path and `document_version` for citations.
+- Embeddings of any supported size share `document_chunks`, with a partial HNSW index per dimension (ADR-014).
+- The queue is a PostgreSQL table (ADR-015): no extra infrastructure, horizontally shareable through `SKIP LOCKED`.
+
 ## Data model (V1)
 `organizations` → `users`, `knowledge_bases` → `documents` → `document_chunks` (embedding `vector(768)`, generated `tsvector`, `parent_chunk_id` for parent-child retrieval) and `audit_events`. Every tenant-owned table has `organization_id` and a **forced RLS policy** keyed on the session setting `app.current_org`. When the setting is missing, queries return zero rows (fail closed).
 
 ## Planned evolution
 | Milestone | Change |
 |---|---|
-| v0.3 | Ingestion pipeline (async jobs table + worker in ai-engine), embedding batches, document versioning |
+| v0.3 ✅ | Ingestion pipeline (async jobs table + worker in ai-engine), embedding batches, document versioning (see above) |
 | v0.4–v0.7 | RAG strategy modules behind one `RetrievalStrategy` interface, each with its own tests and benchmarks |
 | v0.18 | OIDC resource server (JWT), RBAC, per-request `SET app.current_org`, audit trail |
 | v0.19 | OpenTelemetry tracing, Prometheus metrics, Grafana dashboards, Langfuse |

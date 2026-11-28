@@ -2,6 +2,51 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: SemVer (0.x = pre-release).
 
+## [0.3.0] - 2026-11-28: Document ingestion & indexing
+### Added
+- **Knowledge bases** with a per-base embedding model, chunk size and overlap. On creation the embedding model is probed once, which fixes the vector size. Supported sizes: 384, 512, 768, 1024 and 1536.
+- **Uploads** of PDF, DOCX, Markdown, HTML and plain text, up to 50 MB:
+  - Raw-byte uploads, streamed through the gateway without buffering.
+  - The type is checked by **content, not extension**: magic bytes, DOCX structure, UTF-8 without NUL bytes.
+  - Encrypted or legacy Office files and ZIP bombs (entry count and expanded size) are rejected.
+- **Extraction:**
+  - PDF keeps page numbers.
+  - DOCX keeps headings and tables, parsed with `defusedxml`, so entity expansion is refused.
+  - HTML skips script, style and head, and tracks headings.
+  - Markdown tracks headings and ignores `#` inside code fences.
+- **Structure-aware chunking** that never crosses sections. It falls back from paragraph to sentence to word to a hard cut, and uses word-aligned overlap. The heading path is stored with each chunk and prefixed to the text that gets embedded.
+- **Deduplication and versioning:**
+  - Identical content in a knowledge base returns `200 {"outcome":"duplicate"}` and writes nothing.
+  - The same file name with new content creates the next version. The previous version stays searchable until the new one is fully indexed, then is replaced atomically. An obsolete job can never overwrite a newer version.
+- **Background ingestion worker** in the ai-engine:
+  - Stages: extracting, chunking, embedding (batches of 32 through the v0.2 model gateway, recorded in `model_usage`) and storing, with progress.
+  - Temporary errors are retried with exponential backoff (3 attempts by default). Unreadable files fail immediately with a clear reason.
+  - Stuck jobs (no heartbeat) are requeued automatically.
+- **Search preview** (`POST /knowledge-bases/{id}/search`): cosine similarity on the matching dimension's HNSW index. Full RAG answers come in v0.4.
+- **Deletion** of a document or knowledge base removes its chunks, embeddings, versions, jobs and stored files.
+- **API (gateway, allow-listed):**
+  - `GET|POST /api/v1/knowledge-bases`
+  - `GET|DELETE /api/v1/knowledge-bases/{id}`
+  - `GET|POST /api/v1/knowledge-bases/{id}/documents`
+  - `POST /api/v1/knowledge-bases/{id}/search`
+  - `GET|DELETE /api/v1/documents/{id}`
+  - `GET /api/v1/documents/{id}/chunks`
+  - `POST /api/v1/documents/{id}/reindex`
+- **Web:**
+  - **Knowledge Bases** page: list, plus a create form with an embedding-model picker and chunk settings.
+  - **Document Explorer** (`/knowledge/{id}`): drag-and-drop upload with progress; live indexing status (polls only while work is in flight); chunk viewer with page numbers and heading paths; re-index; delete; search preview.
+- **Database V4:**
+  - Untyped `vector` column, plus `embedding_dim` and partial HNSW indexes per supported dimension.
+  - `document_versions` and `ingestion_jobs` tables, with RLS.
+  - Two `SECURITY DEFINER` worker functions: claim (`FOR UPDATE SKIP LOCKED`) and stale-job recovery.
+- **CI:** the Docker job now runs a real Ollama container and tests, end to end: create knowledge base → upload → indexed → duplicate → 415 for a fake PDF → search → upload through the web BFF → delete (chunks and file gone).
+### Changed
+- Sidebar: active-link highlighting now streams inside `<Suspense>`. Next.js 16 Cache Components treat the pathname of dynamic routes as runtime data.
+- Navigation: the Embeddings management page moved to v0.15. v0.3 selects the embedding model per knowledge base instead.
+### Upgrade notes
+- New Docker volume `ai-storage` holds the original uploaded files. Optional settings: `RAGZ_MAX_UPLOAD_MB` (default 50) and `RAGZ_INGESTION_WORKERS` (default 2; 0 disables the worker).
+- V4 is applied automatically by the gateway (Flyway). Existing `vector(768)` chunks are kept: they get `embedding_dim = 768` and a `knowledge_base_id`.
+
 ## [0.2.0] - 2026-11-28: Universal AI model gateway
 ### Added
 - **Model gateway (ai-engine `llm` module):** provider interface; **Ollama** adapter (capability detection, `think=false` for thinking models) and **OpenAI-compatible** adapter (OpenAI, Groq, DeepSeek, OpenRouter, Mistral, xAI, LM Studio, vLLM); `GET /v1/models`, `POST /v1/chat/completions` (JSON or SSE `start`/`delta`/`done`/`error`), `POST /v1/embeddings`, provider CRUD and `GET /v1/usage/summary`.

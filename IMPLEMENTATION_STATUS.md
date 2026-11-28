@@ -1,6 +1,6 @@
 # Implementation Status
 
-_Last updated: 2026-11-28 · Current version: **0.2.0** · Previous: 0.1.1_
+_Last updated: 2026-11-28 · Current version: **0.3.0** · Previous: 0.2.0_
 
 Legend: ✅ verified by tests that actually ran (locally or in CI) · 🟡 implemented, verification pending · ⬜ not started
 
@@ -44,16 +44,45 @@ Monorepo, Next.js / Spring Boot / FastAPI services, PostgreSQL + pgvector, RLS t
 | Editing a provider (delete + re-add today) | v0.15 |
 | Mobile navigation menu; web Content-Security-Policy | v0.15 |
 
-## Overall progress
-2 of 20 releases verified complete (v0.1, v0.2). Counted by releases, not by estimated effort.
+## v0.3: Document ingestion & indexing (✅ complete, verified 2026-11-28)
+| Area | Item | Status | Evidence |
+|---|---|---|---|
+| Upload API | Gateway → engine raw-byte upload: Content-Length required, ≤ 50 MiB (411/413), streamed without buffering; filename and UUID validation | ✅ | `KnowledgeProxyTest` (5), integration tests, CI smoke |
+| Type validation | By content: `%PDF-`, ZIP + `word/document.xml`, UTF-8 without NUL; extension mismatch → 415; encrypted or legacy Office files, ZIP bombs and empty files rejected | ✅ | 14 detection unit tests + **CI smoke (fake PDF → 415)** |
+| Extraction | PDF (pages), DOCX (headings, tables, defusedxml), HTML (no script or style, heading path), Markdown (heading path, code fences), text; limits on pages and characters | ✅ | unit tests on programmatically generated PDF/DOCX files |
+| Chunking | Configurable size/overlap per knowledge base; structure-aware (never crosses sections); paragraph → sentence → word → hard-cut fallback; heading path prefixed to embedded text | ✅ | unit + integration |
+| Hashing + dedupe | SHA-256 while streaming; identical content in a knowledge base → `duplicate`, nothing written | ✅ | integration + **CI smoke** |
+| Versioning | Same file name → next version; the old version stays searchable until the new one is indexed, then swapped atomically; obsolete jobs cancelled | ✅ | `test_duplicate_and_new_version`, `test_obsolete_version_never_overwrites_newer_one` |
+| Async jobs | PostgreSQL queue + in-engine worker; `SKIP LOCKED` claim; progress per stage; bounded retries with exponential backoff; permanent errors fail at once; stale-job recovery | ✅ | `checks.sql` 15–16 + integration (retry → success, retries exhausted, stale recovered, background worker) |
+| Embeddings | Batched (32) through the v0.2 gateway, recorded in `model_usage`; 384–1536 dimensions with a partial HNSW index per dimension (ADR-014) | ✅ | integration (fake 384-d) + **real Ollama `all-minilm` (384-d) in CI smoke**; EXPLAIN check uses the index |
+| Deletion | Document/knowledge-base delete removes chunks, embeddings, versions, jobs and stored files | ✅ | integration + **CI smoke (0 chunks and 0 files after delete)** |
+| Tenant isolation | Every new table has RLS; other organizations get 404 on every route including search and upload | ✅ | `test_tenants_are_isolated`, `checks.sql` |
+| Search preview | Cosine top-k on the knowledge base's dimension index | ✅ | integration (correct top hit) + **CI smoke with real embeddings (refund query → refund chunk, 0.668 vs 0.148)** |
+| Web | Knowledge Bases (list + create), Document Explorer (drag-and-drop upload with progress, live status, chunk viewer, re-index, delete, search) | ✅ | 5 unit + 12 E2E (desktop + mobile) + axe |
 
-## Next milestone: v0.3 Document ingestion & indexing
+**v0.3 acceptance criteria:** 1 ✅ · 2 ✅ · 3 ✅ · 4 ✅ · 5 ✅ · 6 ✅ · 7 ✅ · 8 ✅ (ADR-014).
+
+### Not in v0.3 (tracked, not claimed)
+| Item | Planned |
+|---|---|
+| OCR for scanned PDFs, images and tables as structured data | v0.10 |
+| Changing a knowledge base's embedding model (re-embed everything) | v0.5 |
+| Web BFF streams uploads (it currently buffers up to 50 MB per upload) | v0.3.x |
+| Per-organization storage quotas and upload rate limits | v0.18 |
+| Object storage (S3/MinIO) backend; files are on a local volume today | v0.19 |
+| Malware scanning of uploads | v0.18 |
+| Connectors (web pages, Drive, GitHub) | v0.12 |
+
+## Overall progress
+3 of 20 releases verified complete (v0.1, v0.2, v0.3). Counted by releases, not by estimated effort.
+
+## Next milestone: v0.4 Basic & conversational RAG
 Acceptance criteria:
-1. Upload API (gateway → engine) for PDF, DOCX, MD, HTML, TXT with type/size validation (magic bytes, not only extensions).
-2. Asynchronous ingestion jobs table + worker in ai-engine with progress, bounded retries and failed-job recovery.
-3. Content hashing + duplicate detection per knowledge base; document versioning on re-upload.
-4. Configurable chunking (size/overlap, structure-aware for Markdown/HTML) with page/section metadata for citations.
-5. Batched embeddings through the v0.2 gateway into `document_chunks` (pgvector), recorded in `model_usage`.
-6. Deleting a document removes its chunks and embeddings (verified).
-7. Web: Knowledge Bases + Document Explorer pages with upload progress and per-document status.
-8. Embedding-dimension strategy decided (revisit ADR-005) and implemented.
+1. Chat API (`POST /api/v1/knowledge-bases/{id}/chat`, SSE) that retrieves top-k chunks and answers with the chosen chat model.
+2. Every answer cites its sources (document, page, heading path); citations link to the chunk in the Document Explorer.
+3. When retrieval does not support an answer, the system says it has insufficient evidence instead of guessing.
+4. Follow-up questions are condensed into standalone queries using the conversation history.
+5. Conversations and messages are persisted per organization (RLS) and can be listed and deleted.
+6. Retrieved text is treated as untrusted data: prompt-injection tests show documents cannot change instructions.
+7. Web: AI Chat page with knowledge-base picker, streaming answers, expandable citations.
+8. Real-LLM test in CI: ingest a document, ask a question, the answer cites the right chunk.

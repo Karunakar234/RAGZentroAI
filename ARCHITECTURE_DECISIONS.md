@@ -17,7 +17,7 @@
 **Decision:** Every tenant table has `organization_id` and a `FORCE ROW LEVEL SECURITY` policy keyed on `current_setting('app.current_org', true)`. A missing setting yields no rows.
 **Consequences:** A bug in application code cannot leak cross-tenant rows. The gateway must set `app.current_org` per transaction (v0.18 with auth). Verified by `database/tests/checks.sql`, including a mutation test that disables RLS and confirms the check fails.
 
-## ADR-005: Fixed embedding dimension 768 in V1 (accepted, v0.1; revisit in v0.3)
+## ADR-005: Fixed embedding dimension 768 in V1 (superseded by ADR-014 in v0.3)
 **Decision:** `document_chunks.embedding` is `vector(768)` (nomic-embed-text) because HNSW indexes need a fixed dimension. `knowledge_bases.embedding_dimensions` is constrained to 768 for now.
 **Consequences:** Other embedding sizes need a per-dimension table or partition. This will be designed in v0.3 with the embedding management module.
 
@@ -52,3 +52,35 @@ Next.js 16.4.6 · React 19.3 · Tailwind 4.3 · TanStack Query 5.108 · Spring B
 ## ADR-013: Custom SSE event protocol (accepted, v0.2)
 **Decision:** Streaming uses named events `start` (chosen model, fallback attempts), `delta` (text), `done` (usage, cost, latency) and `error` (code, partial flag), not the raw OpenAI chunk format.
 **Consequences:** The UI gets fallback and accounting information it needs without parsing provider-specific chunks. An OpenAI-compatible facade for third-party SDKs can be added later as a separate route.
+
+## ADR-014: Multiple embedding dimensions in one table (accepted, v0.3; supersedes ADR-005)
+**Context:** Local and cloud embedding models produce 384, 768, 1024 or 1536 dimensions. An HNSW index needs a fixed dimension.
+**Decision:**
+- `document_chunks.embedding` is an untyped `vector` with an `embedding_dim` column.
+- There is one **partial expression HNSW index per supported dimension**: `((embedding::vector(N))) WHERE embedding_dim = N`.
+- Queries cast to the knowledge base's dimension and filter on `embedding_dim`, so the planner uses that index. This is verified with EXPLAIN in `checks.sql`.
+- The dimension is fixed when a knowledge base is created, by probing its embedding model.
+**Consequences:**
+- One table, no per-dimension partitions, and adding a dimension is a migration that adds one index.
+- Changing the embedding model of a knowledge base means re-indexing it. That is planned in v0.5, together with hybrid retrieval.
+
+## ADR-015: Job queue in PostgreSQL, worker inside the ai-engine (accepted, v0.3)
+**Context:** Ingestion must be asynchronous, retryable and observable. Adding Redis, Celery or Kafka is not yet justified, per the "no new dependency without a measurable benefit" rule.
+**Decision:**
+- `ingestion_jobs` holds the queue: status, stage, progress, attempts, `run_after`, `heartbeat_at`.
+- Workers claim jobs with `FOR UPDATE SKIP LOCKED`. All further work runs inside the job's tenant scope (RLS).
+- Claiming must see every tenant, so it goes through two narrow `SECURITY DEFINER` functions with a fixed `search_path`. Only `ragz_app` may execute them, and they return only `(job_id, organization_id)`.
+- Temporary errors back off exponentially. Permanent errors fail at once. A janitor requeues jobs whose heartbeat is stale.
+**Consequences:**
+- No extra infrastructure, and transactional consistency with the documents table.
+- Throughput is bounded by the engine's worker count. A dedicated worker deployment can run the same code with `RAGZ_INGESTION_WORKERS` (the API replicas can set it to 0).
+
+## ADR-016: Raw-byte uploads streamed through the gateway (accepted, v0.3)
+**Decision:**
+- Uploads are `application/octet-stream` with `?filename=`, not multipart. Multipart is disabled in the gateway.
+- The gateway requires a Content-Length of at most 50 MiB and streams the body to the engine without buffering.
+- The engine hashes and size-checks the stream into a temporary file, validates by content, and only then records anything.
+- File names are display-only. Storage keys are generated as `org/document/vN/random` and validated against a strict pattern, so path traversal through names is impossible.
+**Consequences:**
+- Constant memory in the gateway and ai-engine. One file per request, so the UI uploads files one after another.
+- The web BFF currently buffers one upload (≤ 50 MB) before forwarding. Streaming it as well is a follow-up.

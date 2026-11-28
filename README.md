@@ -6,7 +6,7 @@ RAGZentro AI is an open-source, local-first platform for retrieval-augmented gen
 
 [![CI](https://github.com/Karunakar234/RAGZentroAI/actions/workflows/ci.yml/badge.svg)](https://github.com/Karunakar234/RAGZentroAI/actions/workflows/ci.yml)
 
-> **Status: v0.2.0 — Universal AI model gateway (verified).** Chat with local Ollama models or any OpenAI-compatible provider (OpenAI, Groq, DeepSeek, OpenRouter, Mistral, xAI, LM Studio) through one API, with streaming, automatic fallback, encrypted keys and per-request token and cost tracking. Document ingestion arrives in v0.3. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for what has been verified and [ROADMAP.md](ROADMAP.md) for what comes next.
+> **Status: v0.3.0 — Document ingestion & indexing (verified).** Create knowledge bases, upload PDF, DOCX, Markdown, HTML and text files, and watch them get extracted, chunked and embedded in the background, with versioning, deduplication, retries and a search preview. This builds on v0.2's model gateway: local Ollama models or any OpenAI-compatible provider, with streaming, automatic fallback, encrypted keys and token and cost tracking. Answering questions over your documents (RAG chat with citations) arrives in v0.4. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for what has been verified and [ROADMAP.md](ROADMAP.md) for what comes next.
 
 ## Architecture at a glance
 ```
@@ -19,7 +19,7 @@ Browser ──► apps/web (Next.js 16) ──► services/api-gateway (Spring B
 Details: [ARCHITECTURE.md](ARCHITECTURE.md) · Decisions: [ARCHITECTURE_DECISIONS.md](ARCHITECTURE_DECISIONS.md)
 
 ## Quick start (Docker)
-Requirements: Docker Desktop (Windows/macOS) or Docker Engine + Compose (Linux), 8 GB RAM. Ollama is optional for v0.1.
+Requirements: Docker Desktop (Windows/macOS) or Docker Engine + Compose (Linux), 8 GB RAM. Ollama (on your machine or via `--profile ollama`) gives you free local chat and embedding models.
 
 ```bash
 git clone https://github.com/Karunakar234/RAGZentroAI.git
@@ -33,12 +33,19 @@ Open http://localhost:3000. The **System status** card shows every service.
 - **Playground**: pick a model and chat (install a local model first: `ollama pull qwen3:8b`).
 - **Models & Providers**: add OpenAI, Groq, OpenRouter… with your own key (encrypted at rest).
 - **Cost & Tokens**: usage per model.
+- **Knowledge Bases**: create one with an embedding model (for example `ollama pull nomic-embed-text`), open it, drop in documents, and inspect chunks or try a search.
 - API docs: http://localhost:8080/swagger-ui.html. API calls need `Authorization: Bearer <RAGZ_API_KEY>`.
 
 ```bash
 curl -N http://localhost:8080/api/v1/chat/completions -H "Authorization: Bearer $RAGZ_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"model":"ollama/qwen3:8b","stream":true,"messages":[{"role":"user","content":"Hello!"}]}'
+
+# Upload a document (raw bytes) into a knowledge base, then search it
+curl http://localhost:8080/api/v1/knowledge-bases/$KB/documents?filename=guide.pdf -H "Authorization: Bearer $RAGZ_API_KEY" \
+  -H "Content-Type: application/octet-stream" --data-binary @guide.pdf
+curl http://localhost:8080/api/v1/knowledge-bases/$KB/search -H "Authorization: Bearer $RAGZ_API_KEY" \
+  -H "Content-Type: application/json" -d '{"query":"refund policy","k":5}'
 ```
 
 ## Quick start (without Docker)
@@ -54,7 +61,7 @@ curl -N http://localhost:8080/api/v1/chat/completions -H "Authorization: Bearer 
 |---|---|
 | `apps/web` | Next.js workspace UI (Midnight Liquid Glass) |
 | `services/api-gateway` | Spring Boot: public API, security, Flyway migrations |
-| `services/ai-engine` | FastAPI: AI processing (RAG strategies, agents, model gateway as they land) |
+| `services/ai-engine` | FastAPI: AI processing: model gateway (`llm/`), document ingestion (`ingestion/`); RAG strategies and agents as they land |
 | `database/migrations` | The single source of truth for the schema (Flyway `V<n>__*.sql`) |
 | `tutorials/` | 12 runnable learning apps (Ollama) that explain the core techniques |
 | `packages/*`, other `services/*` | Planned modules; each README states its target milestone |
