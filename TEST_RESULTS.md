@@ -1,20 +1,56 @@
 # Test Results
 
-_Updated: 2026-11-28 (v0.2.0) · Local: Linux sandbox, Python 3.13.18, Node 22.23.5, PostgreSQL 16.15 + pgvector 0.6.0, Google Chrome · CI: GitHub Actions ubuntu-latest, Temurin 21, pgvector/pgvector:pg16 (pgvector 0.8.7), Ollama (latest) with `qwen3:0.6b` + `all-minilm`._
+_Updated: 2026-11-28 (v0.3.0) · Local: Linux sandbox, Python 3.13.18, Node 22.23.5, PostgreSQL 16.15 + pgvector 0.6.0, Google Chrome · CI: GitHub Actions ubuntu-latest, Temurin 21, pgvector/pgvector:pg16 (pgvector 0.8.7), Ollama (latest) with `qwen3:0.6b` + `all-minilm`._
 
-CI run [46121370835](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46121370835) on `feat/v0.2-model-gateway@807b609`: **7/7 jobs green**. Only results that actually ran are counted.
+CI run [46203808952](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46203808952) on `feat/v0.3-ingestion@38825c5`: **7/7 jobs green**. Only results that actually ran are counted.
 
 | Suite | Where | Discovered | Executed | Passed | Failed | Skipped | Blocked | Coverage |
 |---|---|---|---|---|---|---|---|---|
-| database behavioural checks (as `ragz_app`) | local + CI | 12 | 12 | 12 | 0 | 0 | 0 | n/a |
-| ai-engine (pytest; unit + fake servers + real Postgres as `ragz_app`) | local + CI | 79 | 74 | 74 | 0 | 5 (live-LLM tests, run in the LLM job) | 0 | **91.8%** lines+branches |
+| database behavioural checks (as `ragz_app`) | local + CI | 18 | 18 | 18 | 0 | 0 | 0 | n/a |
+| ai-engine (pytest; unit + fake servers + **real Postgres as `ragz_app`**, incl. 16 ingestion integration tests) | local + CI | 129 | 124 | 124 | 0 | 5 (live-LLM tests, run in the LLM job) | 0 | **92.0%** lines+branches |
 | ai-engine **live LLM** (real Ollama + real models, no fakes) | CI | 6 | 6 | 6 | 0 | 0 | 0 | n/a |
-| api-gateway (JUnit 5, incl. Flyway on real Postgres) | CI | 36 | 36 | 36 | 0 | 0 | 0 | JaCoCo artifact (% not read) |
-| web unit (Vitest) | local + CI | 31 | 31 | 31 | 0 | 0 | 0 | 51.7% statements overall (core libs higher; pages covered by E2E) |
-| web E2E + axe (Playwright, desktop + mobile) | local + CI | 32 | 29 | 29 | 0 | 3 (intentional, desktop-only) | 0 | n/a |
+| api-gateway (JUnit 5, incl. Flyway V1–V4 on real Postgres) | CI | 41 | 41 | 41 | 0 | 0 | 0 | JaCoCo artifact (% not read) |
+| web unit (Vitest) | local + CI | 36 | 36 | 36 | 0 | 0 | 0 | not re-measured this iteration |
+| web E2E + axe (Playwright, desktop + mobile) | local + CI | 44 | 41 | 41 | 0 | 3 (intentional, desktop-only) | 0 | n/a |
 | tutorials | local + CI | 21 | 21 | 21 | 0 | 0 | 0 | n/a |
-| full-stack smoke (Docker Compose, real containers) | CI | 13 assertions | 13 | 13 | 0 | 0 | 0 | n/a |
-| **Total** | | **230** | **222** | **222** | **0** | **8** | **0** | |
+| full-stack smoke (Docker Compose, real containers, **real Ollama embeddings**) | CI | 21 assertions | 21 | 21 | 0 | 0 | 0 | n/a |
+| **Total** | | **316** | **308** | **308** | **0** | **8** | **0** | |
+
+**Flakiness note:** in the run before this one, one E2E test (unsupported-file message, mobile) failed once and passed on retry. The cause was a file selected before React hydration attached the handler. The test now waits for client data first. It passed in 108 local repetitions and in the final CI run with no retries.
+
+## What the v0.3 ingestion tests prove
+- **Unit (34):**
+  - Content-based type detection: spoofed extensions, binary-as-text, non-UTF-8, empty files, encrypted or legacy Office files.
+  - Extraction from **programmatically generated** PDF (pages) and DOCX (headings, tables) files.
+  - XML entity-expansion refusal; HTML script stripping; Markdown code fences.
+  - Chunk size, overlap and section boundaries.
+  - Storage keys cannot escape the root; file-name cleaning.
+- **Integration against real PostgreSQL as `ragz_app` (16)**, using the full app with a fake embedding model (deterministic 384-dimension vectors):
+  - Upload → worker → indexed → chunks → search.
+  - PDF and DOCX page and heading metadata.
+  - Duplicates and versioning: v1 stays searchable until v2 is indexed; three quick uploads leave only v3.
+  - Rejections write nothing and leave no temp files.
+  - Permanent failure gets no retry; temporary failure is retried then succeeds; retries can be exhausted.
+  - Stale running job recovered; background worker picks up uploads automatically.
+  - Re-index; delete removes the stored file; knowledge-base delete.
+  - **Tenant isolation on every route**; 503 when no database is configured.
+- **Gateway (5):** raw bytes forwarded unchanged (300 KB, byte-for-byte) with an encoded file name and server-controlled headers; 401 / 411 / 413 / 415 / 400 rejections before anything is forwarded; every allow-listed route; id and paging validation.
+- **Web:** 5 unit tests (file pre-check, status text) and 12 E2E runs (6 tests × desktop/mobile), covering:
+  - Listing and creating knowledge bases, with only embedding models offered.
+  - Overlap validation.
+  - Document explorer with chunk heading paths and search scores.
+  - Raw-byte upload, with polling until indexed.
+  - Unsupported-file message.
+  - Real "gateway down" path.
+  - Axe on both pages.
+- **Full stack in Docker with real Ollama `all-minilm` (CI):**
+  - Create a knowledge base: the 384-dimension size is detected.
+  - Upload Markdown → **indexed with 2 chunks**.
+  - Re-upload under another name → `duplicate`.
+  - Fake PDF → **415**.
+  - Search for "how long do I have to ask for a refund" → top hit is the refund chunk (0.668 vs 0.148).
+  - Upload through the web BFF.
+  - Delete → 204, then 404, **0 chunks in the database and 0 files on the volume**.
 
 ## What the live-LLM job proves (real model, no simulation)
 Model discovery with capabilities · non-streaming chat with **measured** token counts and $0 local cost · SSE streaming (`start`, ≥ 2 `delta`, `done`) · **fallback** from a model that isn't installed to a working one · embeddings with consistent dimensions. The job is configured to **fail, not skip**, when Ollama is missing (`RAGZ_REQUIRE_OLLAMA=1`).
@@ -48,3 +84,5 @@ Model discovery with capabilities · non-streaming chat with **measured** token 
 | `npm audit --audit-level=high` | 0 vulnerabilities |
 | `pip-audit` (ai-engine runtime deps) | no known vulnerabilities (CI) |
 | Java dependency scan | not configured yet (see SECURITY_REPORT) |
+
+_Counting note: smoke-test "assertions" are the distinct `test`/`jq -e` checks in the CI script (recounted this iteration; v0.2's figure of 13 counted some checks differently)._
