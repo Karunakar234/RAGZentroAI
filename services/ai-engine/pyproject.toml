@@ -14,6 +14,8 @@ dependencies = [
     "psycopg[binary]>=3.3,<3.4",
     "cryptography>=50.0,<51",
     "psycopg-pool>=3.3,<3.4",
+    "pypdf>=7.2,<8",
+    "defusedxml>=0.7.1,<0.8",
 ]
 
 [dependency-groups]
@@ -23,6 +25,7 @@ dev = [
     "ruff>=0.17,<0.18",
     "mypy>=2.4,<3",
     "httpx2>=2.16,<3",
+    "types-defusedxml>=0.7.0.20260504",
 ]
 
 [build-system]
@@ -58,6 +61,7 @@ ignore = ["S101"]  # assert is fine in tests
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S105", "S106"]
+"src/ai_engine/ingestion/store.py" = ["E501"]  # long SQL literals read better unwrapped
 
 [tool.mypy]
 strict = true

@@ -7,6 +7,7 @@ import hmac
 import logging
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
+from pathlib import Path
 from typing import Annotated, Literal
 
 import httpx
@@ -19,6 +20,10 @@ from ai_engine import __version__
 from ai_engine.config import Settings, get_settings
 from ai_engine.db import Database
 from ai_engine.health import CheckResult, HealthCheck, database_check, ollama_check, run_checks
+from ai_engine.ingestion.api import IngestionContext, build_ingestion_router
+from ai_engine.ingestion.storage import LocalObjectStore
+from ai_engine.ingestion.store import IngestionStore
+from ai_engine.ingestion.worker import IngestionWorker
 from ai_engine.llm.api import LlmContext, build_router
 from ai_engine.llm.registry import ProviderRegistry
 from ai_engine.llm.secrets import SecretBox
@@ -85,6 +90,7 @@ def create_app(
                     )
                 )
             store, sink = provider_store, usage_sink
+            db: Database | None = None
             if store is None or sink is None:
                 db = Database(settings.database_url.get_secret_value(), settings.database_pool_max_size)
                 await db.open()
@@ -108,6 +114,32 @@ def create_app(
                 box=box,
                 allow_private_urls=allow_private,
             )
+            # Ingestion needs the real database (it is disabled when tests inject in-memory stores).
+            app.state.ingestion = None
+            if db is not None:
+                ingestion_store = IngestionStore(db)
+                worker = IngestionWorker(
+                    ingestion_store,
+                    objects := LocalObjectStore(Path(settings.storage_dir)),
+                    app.state.llm.service,
+                    concurrency=settings.ingestion_workers,
+                    poll_seconds=settings.ingestion_poll_seconds,
+                    stale_seconds=settings.ingestion_stale_seconds,
+                    backoff_seconds=settings.ingestion_backoff_seconds,
+                    extraction_timeout=settings.extraction_timeout_seconds,
+                    batch_size=settings.embed_batch_size,
+                )
+                app.state.ingestion = IngestionContext(
+                    store=ingestion_store,
+                    objects=objects,
+                    models=app.state.llm.service,
+                    worker=worker,
+                    max_upload_bytes=settings.max_upload_mb * 1_048_576,
+                    max_attempts=settings.ingestion_max_attempts,
+                )
+                if settings.ingestion_workers > 0:
+                    await worker.start()
+                    stack.push_async_callback(worker.stop)
             app.state.checks = (
                 checks
                 if checks is not None
@@ -178,6 +210,7 @@ def create_app(
         return {"service": "ai-engine", "version": __version__, "environment": settings.environment}
 
     app.include_router(build_router(require_internal_token))
+    app.include_router(build_ingestion_router(require_internal_token))
     return app
 
 

@@ -64,16 +64,32 @@ class FakeSink:
 Handler = Callable[[httpx.Request], httpx.Response]
 
 
+def hashed_embedding(text: str, dim: int) -> list[float]:
+    """Deterministic bag-of-words embedding: texts sharing words get similar vectors."""
+    import hashlib
+    import math
+
+    vec = [0.0] * dim
+    for word in text.lower().split():
+        h = int.from_bytes(hashlib.sha256(word.strip(".,:;!?()").encode()).digest()[:8], "big")
+        vec[h % dim] += 1.0 if (h >> 32) & 1 else -1.0
+    norm = math.sqrt(sum(v * v for v in vec)) or 1.0
+    return [v / norm for v in vec]
+
+
 def ollama_server(
     *,
     models: list[str] | None = None,
     reply: str = "Hello from Ollama",
     fail: int | None = None,
     thinking_models: tuple[str, ...] = (),
+    embed_dim: int | None = None,
+    embed_fail_times: int = 0,
 ) -> Handler:
     """A minimal Ollama: /api/tags, /api/show, /api/chat (json + ndjson stream), /api/embed."""
     models = models if models is not None else ["qwen3:8b", "nomic-embed-text"]
     seen: list[dict[str, Any]] = []
+    embed_failures = [embed_fail_times]
 
     def handler(request: httpx.Request) -> httpx.Response:
         if fail is not None:
@@ -125,12 +141,17 @@ def ollama_server(
             )
             return httpx.Response(200, content="\n".join(lines) + "\n")
         if path == "/api/embed":
-            return httpx.Response(
-                200, json={"embeddings": [[0.1, 0.2, 0.3] for _ in body["input"]], "prompt_eval_count": 5}
-            )
+            if body["model"] not in models:
+                return httpx.Response(404, json={"error": "model not found"})
+            if embed_failures[0] > 0:
+                embed_failures[0] -= 1
+                return httpx.Response(503, json={"error": "loading model"})
+            vecs = [hashed_embedding(t, embed_dim) if embed_dim else [0.1, 0.2, 0.3] for t in body["input"]]
+            return httpx.Response(200, json={"embeddings": vecs, "prompt_eval_count": 5})
         return httpx.Response(404)
 
     handler.seen = seen  # type: ignore[attr-defined]
+    handler.embed_failures = embed_failures  # type: ignore[attr-defined]
     return handler
 
 

@@ -26,23 +26,24 @@ SET ROLE ragz_app;
 
 -- Tenant A writes data
 SET app.current_org = '00000000-0000-0000-0000-00000000000a';
-INSERT INTO knowledge_bases (id, organization_id, name)
-  VALUES ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-00000000000a', 'A docs');
+INSERT INTO knowledge_bases (id, organization_id, name, embedding_model, embedding_dimensions)
+  VALUES ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-00000000000a', 'A docs', 'ollama/nomic-embed-text', 768);
 INSERT INTO documents (id, organization_id, knowledge_base_id, title, source_uri, content_sha256)
   VALUES ('00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-00000000000a',
           '00000000-0000-0000-0000-0000000000a1', 'Guide', 'file://guide.md', repeat('a', 64));
-INSERT INTO document_chunks (organization_id, document_id, chunk_index, content, embedding)
-  SELECT '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a2', i,
-         'Kafka partitions let consumers scale ' || i,
-         (SELECT array_agg(CASE WHEN d = i THEN 1.0 ELSE 0.01 END)::vector(768) FROM generate_series(1, 768) d)
+INSERT INTO document_chunks (organization_id, knowledge_base_id, document_id, document_version, chunk_index, content,
+                             embedding, embedding_dim)
+  SELECT '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a1',
+         '00000000-0000-0000-0000-0000000000a2', 1, i, 'Kafka partitions let consumers scale ' || i,
+         (SELECT array_agg(CASE WHEN d = i THEN 1.0 ELSE 0.01 END)::vector FROM generate_series(1, 768) d), 768
   FROM generate_series(1, 3) i;
 
 -- 1. vector similarity search works and orders correctly
 DO $$
 DECLARE best int;
 BEGIN
-  SELECT chunk_index INTO best FROM document_chunks
-  ORDER BY embedding <=> (SELECT array_agg(CASE WHEN d = 2 THEN 1.0 ELSE 0.01 END)::vector(768) FROM generate_series(1, 768) d)
+  SELECT chunk_index INTO best FROM document_chunks WHERE embedding_dim = 768
+  ORDER BY embedding::vector(768) <=> (SELECT array_agg(CASE WHEN d = 2 THEN 1.0 ELSE 0.01 END)::vector(768) FROM generate_series(1, 768) d)
   LIMIT 1;
   IF best <> 2 THEN RAISE EXCEPTION 'vector search returned chunk %, expected 2', best; END IF;
 END $$;
@@ -68,7 +69,8 @@ END $$;
 DO $$
 BEGIN
   BEGIN
-    INSERT INTO knowledge_bases (organization_id, name) VALUES ('00000000-0000-0000-0000-00000000000a', 'evil');
+    INSERT INTO knowledge_bases (organization_id, name, embedding_model, embedding_dimensions)
+      VALUES ('00000000-0000-0000-0000-00000000000a', 'evil', 'x/y', 768);
     RAISE EXCEPTION 'RLS leak: cross-tenant insert succeeded';
   EXCEPTION WHEN insufficient_privilege THEN NULL;  -- expected: violates row-level security policy
   END;
@@ -146,6 +148,109 @@ BEGIN
     RAISE EXCEPTION 'non-http base_url accepted';
   EXCEPTION WHEN check_violation THEN NULL;
   END;
+END $$;
+
+
+-- ---------------------------------------------------------------- V4: ingestion
+SET app.current_org = '00000000-0000-0000-0000-00000000000a';
+INSERT INTO knowledge_bases (id, organization_id, name, embedding_model, embedding_dimensions)
+  VALUES ('00000000-0000-0000-0000-0000000000a3', '00000000-0000-0000-0000-00000000000a', 'Small', 'ollama/all-minilm', 384);
+INSERT INTO documents (id, organization_id, knowledge_base_id, title, source_uri, content_sha256, size_bytes)
+  VALUES ('00000000-0000-0000-0000-0000000000a4', '00000000-0000-0000-0000-00000000000a',
+          '00000000-0000-0000-0000-0000000000a3', 'notes.md', 'upload://notes.md', repeat('b', 64), 10);
+INSERT INTO document_versions (organization_id, document_id, version, content_sha256, size_bytes, mime_type, storage_key)
+  VALUES ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a4', 1, repeat('b', 64), 10,
+          'text/markdown', '00000000-0000-0000-0000-00000000000a/00000000-0000-0000-0000-0000000000a4/v1/ab12');
+
+-- 12. several embedding dimensions coexist; the dimension must match the vector
+INSERT INTO document_chunks (organization_id, knowledge_base_id, document_id, document_version, chunk_index, content, embedding, embedding_dim)
+  SELECT '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a3', '00000000-0000-0000-0000-0000000000a4',
+         1, i, 'small chunk ' || i, (SELECT array_agg(random())::vector FROM generate_series(1, 384)), 384
+  FROM generate_series(0, 49) i;
+DO $$
+BEGIN
+  BEGIN
+    INSERT INTO document_chunks (organization_id, knowledge_base_id, document_id, document_version, chunk_index, content, embedding, embedding_dim)
+      VALUES ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a3', '00000000-0000-0000-0000-0000000000a4',
+              1, 999, 'bad', (SELECT array_agg(random())::vector FROM generate_series(1, 384)), 768);
+    RAISE EXCEPTION 'dimension mismatch accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO knowledge_bases (organization_id, name, embedding_model, embedding_dimensions)
+      VALUES ('00000000-0000-0000-0000-00000000000a', 'odd', 'x/y', 1000);
+    RAISE EXCEPTION 'unsupported dimension accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+END $$;
+
+-- 13. the per-dimension HNSW index is usable for a dimension-filtered similarity query
+DO $$
+DECLARE plan text := ''; line text; q text;
+BEGIN
+  SET LOCAL enable_seqscan = off;
+  q := (SELECT array_agg(0.5)::vector(384)::text FROM generate_series(1, 384));
+  FOR line IN EXECUTE format(
+      'EXPLAIN SELECT id FROM document_chunks WHERE embedding_dim = 384 ORDER BY embedding::vector(384) <=> %L::vector(384) LIMIT 5', q)
+  LOOP plan := plan || line || E'\n'; END LOOP;
+  IF plan NOT LIKE '%document_chunks_embedding_384%' THEN RAISE EXCEPTION 'HNSW 384 index not used: %', plan; END IF;
+END $$;
+
+-- 14. the worker claims queued jobs across tenants (SECURITY DEFINER), respecting run_after
+INSERT INTO ingestion_jobs (id, organization_id, document_id, document_version, run_after)
+  VALUES ('00000000-0000-0000-0000-0000000000a5', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a4', 1, now()),
+         ('00000000-0000-0000-0000-0000000000a6', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a4', 1, now() + interval '1 hour');
+SET app.current_org = '00000000-0000-0000-0000-00000000000b';  -- a different tenant context
+DO $$
+DECLARE r record; n integer;
+BEGIN
+  IF (SELECT count(*) FROM ingestion_jobs) <> 0 THEN RAISE EXCEPTION 'RLS leak on ingestion_jobs'; END IF;
+  SELECT * INTO r FROM claim_ingestion_job('checks-worker');
+  IF r.job_id <> '00000000-0000-0000-0000-0000000000a5' OR r.organization_id <> '00000000-0000-0000-0000-00000000000a' THEN
+    RAISE EXCEPTION 'claim returned %', r;
+  END IF;
+  SELECT count(*) INTO n FROM claim_ingestion_job('checks-worker');
+  IF n <> 0 THEN RAISE EXCEPTION 'claimed a job before its run_after'; END IF;
+END $$;
+
+-- 15. stale running jobs are requeued, and fail once attempts are exhausted
+RESET ROLE;  -- simulate a worker that stopped heart-beating (direct owner update)
+UPDATE ingestion_jobs SET heartbeat_at = now() - interval '1 hour' WHERE id = '00000000-0000-0000-0000-0000000000a5';
+SET ROLE ragz_app;
+DO $$
+BEGIN
+  IF requeue_stale_ingestion_jobs(interval '5 minutes') <> 1 THEN RAISE EXCEPTION 'stale job not requeued'; END IF;
+END $$;
+RESET ROLE;
+UPDATE ingestion_jobs SET status = 'running', attempts = 3, heartbeat_at = now() - interval '1 hour'
+ WHERE id = '00000000-0000-0000-0000-0000000000a5';
+SET ROLE ragz_app;
+DO $$ BEGIN PERFORM requeue_stale_ingestion_jobs(interval '5 minutes'); END $$;
+SET app.current_org = '00000000-0000-0000-0000-00000000000a';
+DO $$
+BEGIN
+  IF (SELECT status FROM ingestion_jobs WHERE id = '00000000-0000-0000-0000-0000000000a5') <> 'failed'
+     OR (SELECT status FROM documents WHERE id = '00000000-0000-0000-0000-0000000000a4') <> 'failed' THEN
+    RAISE EXCEPTION 'exhausted stale job not failed';
+  END IF;
+END $$;
+
+-- 16. the worker functions cannot be called by arbitrary roles
+DO $$
+BEGIN
+  IF has_function_privilege('public', 'claim_ingestion_job(text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'claim_ingestion_job is executable by PUBLIC';
+  END IF;
+END $$;
+
+-- 17. deleting a document removes its versions, chunks and jobs
+DELETE FROM documents WHERE id = '00000000-0000-0000-0000-0000000000a4';
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM document_chunks WHERE document_id = '00000000-0000-0000-0000-0000000000a4') <> 0
+     OR (SELECT count(*) FROM document_versions) <> 0 OR (SELECT count(*) FROM ingestion_jobs) <> 0 THEN
+    RAISE EXCEPTION 'document delete left data behind';
+  END IF;
 END $$;
 
 -- 11. audit events are append-only for the application
