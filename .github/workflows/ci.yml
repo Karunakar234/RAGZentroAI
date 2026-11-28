@@ -153,6 +153,7 @@ jobs:
           sed -i 's/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=ci-only/' .env
           sed -i 's/^RAGZ_DB_APP_PASSWORD=.*/RAGZ_DB_APP_PASSWORD=ci-app-only/' .env
           sed -i 's/^RAGZ_API_KEY=.*/RAGZ_API_KEY=ci-api-key-0123456789-abcdefghijklmnop/' .env
+          sed -i 's/^RAGZ_INTERNAL_API_TOKEN=.*/RAGZ_INTERNAL_API_TOKEN=ci-internal-token-0123456789-abcdefghijkl/' .env
           sed -i "s|^RAGZ_SECRETS_KEY=.*|RAGZ_SECRETS_KEY=$(python3 -c 'import os,base64;print(base64.b64encode(os.urandom(32)).decode())')|" .env
       - run: docker compose build
       - name: Smoke test the full stack
@@ -185,6 +186,10 @@ jobs:
           curl -sf -H "$AUTH" -H 'Content-Type: application/json' -X POST http://localhost:8080/api/v1/providers \
             -d '{"name":"smoke","base_url":"https://api.example.com/v1","api_key":"sk-smoke-test-key-123456"}' | tee /tmp/p.json; echo
           jq -e '.has_api_key == true and (tostring | contains("sk-smoke") | not)' /tmp/p.json
+          echo "--- the ai-engine rejects calls without the internal token (gateway is the only way in)"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Organization-ID: 00000000-0000-0000-0000-000000000001' http://localhost:8001/v1/models)" = "401"
+          echo "--- web BFF -> gateway with the server-side key"
+          curl -sf http://localhost:3000/api/models | jq -e '.providers | length >= 2'
           echo "--- the plaintext key is not in the database"
           test "$(docker compose exec -T postgres psql -U ragzentro -d ragzentro -tAc \
             "select count(*) from model_providers where encode(api_key_ciphertext,'escape') like '%sk-smoke%'")" = "0"

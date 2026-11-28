@@ -6,7 +6,7 @@ from functools import lru_cache
 from typing import Literal
 from uuid import UUID
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_ORGANIZATION_ID = UUID("00000000-0000-0000-0000-000000000001")
@@ -41,6 +41,15 @@ class Settings(BaseSettings):
     # Time allowed for a provider to produce its FIRST token before we fall back to the next model.
     llm_first_token_timeout_seconds: float = Field(default=60.0, gt=0, le=600)
     model_list_cache_seconds: float = Field(default=60.0, ge=0, le=3600)
+
+    @field_validator("internal_api_token", "secrets_key", mode="before")
+    @classmethod
+    def _blank_is_unset(cls, v: object) -> object:
+        # Docker Compose passes unset variables as "" (e.g. ${RAGZ_INTERNAL_API_TOKEN:-}). An empty
+        # secret must mean "not configured", not "configured as empty".
+        if v is None or (isinstance(v, str) and not v.strip()):
+            return None
+        return v
 
     @property
     def private_provider_urls_allowed(self) -> bool:

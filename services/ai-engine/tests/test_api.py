@@ -132,3 +132,12 @@ def test_json_log_lines_carry_correlation_id() -> None:
         correlation_id_var.reset(token)
     parsed = json.loads(line)
     assert parsed["correlation_id"] == "corr-1234567" and parsed["service"] == "ai-engine"
+
+
+def test_blank_secrets_from_compose_mean_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RAGZ_INTERNAL_API_TOKEN", "")
+    monkeypatch.setenv("RAGZ_SECRETS_KEY", "  ")
+    s = Settings()
+    assert s.internal_api_token is None and s.secrets_key is None
+    with client([]) as c:  # no token configured -> internal calls allowed in development
+        assert c.get("/v1/system/info").status_code == 200
