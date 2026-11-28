@@ -4,7 +4,7 @@ A release is marked done only when its acceptance criteria are verified (see IMP
 
 | Release | Theme | Key acceptance criteria | Status |
 |---|---|---|---|
-| **v0.1** | Project foundation | Monorepo; web + gateway + ai-engine + Postgres/pgvector; health endpoints; Docker Compose; CI; tests | **Code complete. Gateway build pending first CI run** |
+| **v0.1** | Project foundation | Monorepo; web + gateway + ai-engine + Postgres/pgvector; health endpoints; Docker Compose; CI; tests | **✅ Complete (verified 2026-11-28)** |
 | v0.2 | Universal AI model gateway | Provider interface; Ollama + OpenAI-compatible adapters; streaming (SSE); capability detection; token/cost tracking; fallback; secrets encrypted at rest | Next |
 | v0.3 | Document ingestion & indexing | Upload API; PDF/DOCX/MD/HTML/TXT extraction; hashing + dedupe; configurable chunking; batched embeddings; async jobs with progress and retry; deletion cleans up embeddings | Planned |
 | v0.4 | Basic & conversational RAG | Chat API + UI with citations; query condensation for follow-ups; "insufficient evidence" responses | Planned |

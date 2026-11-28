@@ -36,4 +36,4 @@ RAGZentro AI ("One Platform. Unlimited AI Intelligence.") is an open-source, loc
 Run all quality gates (see CONTRIBUTING.md). Update CHANGELOG.md, IMPLEMENTATION_STATUS.md, TEST_RESULTS.md, SECURITY_REPORT.md and PERFORMANCE_REPORT.md. End with the mandatory development report (release info, features, actual test results, build validation, security, performance, next steps).
 
 ## Known environment limits (Claude sandbox)
-Maven Central and Docker Hub may be blocked, so Java builds and Docker images are verified in GitHub Actions. PostgreSQL 16 + pgvector, Node 22, Python and Google Chrome are available locally.
+Maven Central and Docker Hub may be blocked, so Java builds and Docker images are verified in GitHub Actions. CI results are readable without auth (public repo): `api.github.com/repos/Karunakar234/RAGZentroAI/actions/runs`, `.../runs/<id>/jobs`, and `.../actions/jobs/<id>/logs`. PostgreSQL 16 + pgvector, Node 22, Python and Google Chrome are available locally.

@@ -4,7 +4,9 @@
 
 RAGZentro AI is an open-source, local-first platform for retrieval-augmented generation (RAG) and agentic AI. It is being built as shared AI infrastructure (models, knowledge bases, agents, memory, workflows) that other applications such as ApplyZentro can use through APIs, instead of each app rebuilding its own AI stack.
 
-> **Status: v0.1 — Project foundation.** Services, database, security baseline, health checks and CI are in place. AI features arrive from v0.2 onward. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for what has been verified and [ROADMAP.md](ROADMAP.md) for what comes next.
+[![CI](https://github.com/Karunakar234/RAGZentroAI/actions/workflows/ci.yml/badge.svg)](https://github.com/Karunakar234/RAGZentroAI/actions/workflows/ci.yml)
+
+> **Status: v0.1.1 — Project foundation (verified).** Services, database, security baseline, health checks and CI are in place. AI features arrive from v0.2 onward. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for what has been verified and [ROADMAP.md](ROADMAP.md) for what comes next.
 
 ## Architecture at a glance
 ```

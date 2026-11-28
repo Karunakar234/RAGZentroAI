@@ -14,9 +14,9 @@ _Version 0.1.0 · 2026-11-27 · Sandbox: Linux x86_64, 16 vCPU, 7 GB RAM. Local 
 ## Not measured (and why)
 | Item | Reason |
 |---|---|
-| api-gateway latency and memory | could not build in the sandbox (Maven Central blocked) |
+| api-gateway latency distribution and memory | builds only in CI; no load test yet. Single CI observation: database probe 3 ms, ai-engine probe 32 ms (one sample each, not a benchmark) |
 | Retrieval latency, AI response latency | no retrieval or LLM features in v0.1 |
-| Docker image sizes, cold start | no Docker daemon in the sandbox |
+| Docker image sizes, cold start | images build in CI but sizes/startup were not recorded yet |
 
 ## Identified bottlenecks
 1. **`/health/ready` opens a new PostgreSQL connection on every call** (~13 ms of the 15 ms). Acceptable for probes; introduce a psycopg connection pool in v0.3, when the engine starts doing real database work.

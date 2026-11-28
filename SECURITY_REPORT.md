@@ -1,21 +1,21 @@
 # Security Report
 
-_Version 0.1.0 · 2026-11-27_
+_Version 0.1.1 · 2026-11-28_
 
 ## Controls implemented (verified unless noted)
 | Control | Where | Verified by |
 |---|---|---|
-| Deny-by-default API (401 for all non-public routes) | gateway `SecurityConfig` | JUnit (pending CI) |
+| Deny-by-default API (401 for all non-public routes) | gateway `SecurityConfig` | JUnit ✅ + CI smoke test against the real container ✅ |
 | Tenant isolation via forced RLS, fail-closed | DB V1 | `checks.sql` + mutation test ✅ |
 | Cross-tenant write blocked | DB V1 | `checks.sql` ✅ |
 | Service-to-service token (constant-time compare); required ≥32 chars in production | ai-engine | pytest ✅ |
-| Secrets masked (`SecretStr`, masked `toString`) and never in health output or errors | ai-engine, gateway | pytest ✅ / JUnit (pending) |
-| Generic 500 responses; details only in server logs | ai-engine, gateway | pytest ✅ / JUnit (pending) |
-| Correlation-ID validation (blocks header/log injection) | all services | pytest ✅, Vitest ✅, JUnit (pending) |
-| Security headers: nosniff, X-Frame-Options DENY, Referrer-Policy, Permissions-Policy, COOP; CSP on API | web, gateway | Playwright ✅ / JUnit (pending) |
+| Secrets masked (`SecretStr`, masked `toString`) and never in health output or errors | ai-engine, gateway | pytest ✅ / JUnit ✅ |
+| Generic 500 responses; details only in server logs | ai-engine, gateway | pytest ✅ / JUnit ✅ |
+| Correlation-ID validation (blocks header/log injection) | all services | pytest ✅, Vitest ✅, JUnit ✅ |
+| Security headers: nosniff, X-Frame-Options DENY, Referrer-Policy, Permissions-Policy, COOP; CSP on API | web, gateway | Playwright ✅ / JUnit ✅ |
 | No `X-Powered-By` / server header leakage | web, ai-engine | Playwright ✅ |
 | Internal URLs hidden from browsers (BFF) | web | Vitest ✅ |
-| Strict CORS allow-list | gateway | JUnit (pending) |
+| Strict CORS allow-list | gateway | JUnit ✅ |
 | API docs can be disabled; ai-engine hides docs in production | both | pytest ✅ |
 | Containers run as non-root; ports bound to 127.0.0.1 | Dockerfiles, compose | review only |
 | Dependency scanning | CI | npm audit ✅, pip-audit ✅ |
