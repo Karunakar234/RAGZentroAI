@@ -9,6 +9,7 @@ export const metadata: Metadata = {
   title: { default: "RAGZentro AI", template: "%s · RAGZentro AI" },
   description: "One Platform. Unlimited AI Intelligence. Open-source RAG and agentic AI platform.",
   applicationName: "RAGZentro AI",
+  icons: { icon: [{ url: "/icon.svg", type: "image/svg+xml" }, { url: "/favicon.ico" }] },
 };
 
 export const viewport: Viewport = {

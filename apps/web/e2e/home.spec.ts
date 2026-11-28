@@ -74,3 +74,11 @@ for (const theme of ["dark", "light"] as const) {
     expect(serious.map((v) => `${v.id}: ${v.nodes.length} node(s)`)).toEqual([]);
   });
 }
+
+test("PWA manifest and icon are served", async ({ request }) => {
+  const manifest = await (await request.get("/manifest.webmanifest")).json();
+  expect(manifest.name).toBe("RAGZentro AI");
+  for (const icon of manifest.icons as { src: string }[]) {
+    expect((await request.get(icon.src)).status(), icon.src).toBe(200);
+  }
+});
