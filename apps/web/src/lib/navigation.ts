@@ -30,8 +30,8 @@ export const NAVIGATION: NavGroup[] = [
     item("Playground", "/playground", Sparkles, "v0.2", true),
   ] },
   { title: "Knowledge", items: [
-    item("Knowledge Bases", "/knowledge", LibraryBig, "v0.3"),
-    item("Document Explorer", "/documents", FileSearch, "v0.3"),
+    item("Knowledge Bases", "/knowledge", LibraryBig, "v0.3", true),
+    item("Document Explorer", "/documents", FileSearch, "v0.3", true),
     item("RAG Strategy Studio", "/rag-studio", Layers, "v0.6"),
     item("Graph Explorer", "/graph", Network, "v0.9"),
     item("Database Explorer", "/databases", Database, "v0.11"),
@@ -46,7 +46,7 @@ export const NAVIGATION: NavGroup[] = [
   ] },
   { title: "Models & Integrations", items: [
     item("Models & Providers", "/providers", Cable, "v0.2", true),
-    item("Embeddings", "/embeddings", GitBranch, "v0.3"),
+    item("Embeddings", "/embeddings", GitBranch, "v0.15"),
     item("Connectors", "/connectors", Plug, "v0.12"),
     item("MCP Tools", "/mcp", Terminal, "v0.12"),
   ] },
@@ -71,4 +71,4 @@ export const RELEASES = [
   "v0.11", "v0.12", "v0.13", "v0.14", "v0.15", "v0.16", "v0.17", "v0.18", "v0.19", "v1.0",
 ] as const;
 
-export const CURRENT_RELEASE = "v0.2";
+export const CURRENT_RELEASE = "v0.3";

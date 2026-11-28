@@ -3,7 +3,7 @@
 import { PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, Suspense, useState } from "react";
 
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Badge } from "@/components/ui/badge";
@@ -13,7 +13,6 @@ import { cn } from "@/lib/utils";
 
 export function AppShell({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
-  const pathname = usePathname();
 
   return (
     <div className="flex min-h-screen">
@@ -36,40 +35,11 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
 
         <nav className="flex-1 overflow-y-auto px-2 pb-4">
-          {NAVIGATION.map((group) => (
-            <div key={group.title} className="mt-4">
-              {!collapsed && <p className="px-2 pb-1 text-[11px] font-medium uppercase tracking-wider text-muted">{group.title}</p>}
-              <ul>
-                {group.items.map(({ label, href, icon: Icon, available, milestone }) => {
-                  const active = pathname === href;
-                  const inner = (
-                    <>
-                      <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
-                      {!collapsed && <span className="truncate">{label}</span>}
-                      {!collapsed && !available && <span className="ml-auto text-[10px] text-muted">{milestone}</span>}
-                    </>
-                  );
-                  const base = "flex items-center gap-3 rounded-lg px-2 py-1.5 text-sm";
-                  return (
-                    <li key={href}>
-                      {available ? (
-                        <Link href={href} aria-current={active ? "page" : undefined}
-                          className={cn(base, active ? "bg-glass-strong text-fg" : "text-muted hover:bg-glass-strong hover:text-fg")}
-                          title={collapsed ? label : undefined}>
-                          {inner}
-                        </Link>
-                      ) : (
-                        <span aria-disabled="true" className={cn(base, "cursor-not-allowed text-muted/60")}
-                          title={`${label}: planned for ${milestone}`}>
-                          {inner}
-                        </span>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ))}
+          {/* The pathname is runtime data on dynamic routes (Cache Components), so the active-link
+              highlight streams in; the fallback renders the same links without it. */}
+          <Suspense fallback={<NavLinks collapsed={collapsed} pathname={null} />}>
+            <ActiveNavLinks collapsed={collapsed} />
+          </Suspense>
         </nav>
 
         <div className="p-2">
@@ -98,5 +68,50 @@ export function AppShell({ children }: { children: ReactNode }) {
         <main id="main" className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 md:px-6 md:py-8">{children}</main>
       </div>
     </div>
+  );
+}
+
+function ActiveNavLinks({ collapsed }: { collapsed: boolean }) {
+  return <NavLinks collapsed={collapsed} pathname={usePathname()} />;
+}
+
+function NavLinks({ collapsed, pathname }: { collapsed: boolean; pathname: string | null }) {
+  return (
+    <>
+    {NAVIGATION.map((group) => (
+      <div key={group.title} className="mt-4">
+        {!collapsed && <p className="px-2 pb-1 text-[11px] font-medium uppercase tracking-wider text-muted">{group.title}</p>}
+        <ul>
+          {group.items.map(({ label, href, icon: Icon, available, milestone }) => {
+            const active = pathname !== null && (href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`));
+            const inner = (
+              <>
+                <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
+                {!collapsed && <span className="truncate">{label}</span>}
+                {!collapsed && !available && <span className="ml-auto text-[10px] text-muted">{milestone}</span>}
+              </>
+            );
+            const base = "flex items-center gap-3 rounded-lg px-2 py-1.5 text-sm";
+            return (
+              <li key={href}>
+                {available ? (
+                  <Link href={href} aria-current={active ? "page" : undefined}
+                    className={cn(base, active ? "bg-glass-strong text-fg" : "text-muted hover:bg-glass-strong hover:text-fg")}
+                    title={collapsed ? label : undefined}>
+                    {inner}
+                  </Link>
+                ) : (
+                  <span aria-disabled="true" className={cn(base, "cursor-not-allowed text-muted/60")}
+                    title={`${label}: planned for ${milestone}`}>
+                    {inner}
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    ))}
+    </>
   );
 }

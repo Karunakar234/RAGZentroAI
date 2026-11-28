@@ -155,12 +155,17 @@ jobs:
           sed -i 's/^RAGZ_API_KEY=.*/RAGZ_API_KEY=ci-api-key-0123456789-abcdefghijklmnop/' .env
           sed -i 's/^RAGZ_INTERNAL_API_TOKEN=.*/RAGZ_INTERNAL_API_TOKEN=ci-internal-token-0123456789-abcdefghijkl/' .env
           sed -i "s|^RAGZ_SECRETS_KEY=.*|RAGZ_SECRETS_KEY=$(python3 -c 'import os,base64;print(base64.b64encode(os.urandom(32)).decode())')|" .env
+          # the ollama profile runs a real Ollama container so ingestion is tested end to end
+          sed -i 's|^RAGZ_OLLAMA_BASE_URL=.*|RAGZ_OLLAMA_BASE_URL=http://ollama:11434|' .env
+          echo "COMPOSE_PROFILES=ollama" >> .env
       - run: docker compose build
       - name: Smoke test the full stack
         shell: bash
         run: |
           set -euo pipefail   # make a failing curl in a pipeline fail the step
           docker compose up -d
+          for i in $(seq 1 30); do docker compose exec -T ollama ollama list >/dev/null 2>&1 && break; sleep 2; done
+          docker compose exec -T ollama ollama pull all-minilm
           # Pass only when every service is wired: gateway reaches Postgres (UP) AND the ai-engine
           # (reachable; "degraded" is expected because Ollama is not running in CI).
           ok=""
@@ -195,6 +200,39 @@ jobs:
           echo "--- the plaintext key is not in the database"
           test "$(docker compose exec -T postgres psql -U ragzentro -d ragzentro -tAc \
             "select count(*) from model_providers where encode(api_key_ciphertext,'escape') like '%sk-smoke%'")" = "0"
+          echo "--- v0.3 ingestion: create KB -> upload -> indexed -> search -> delete (real Ollama embeddings)"
+          G=http://localhost:8080/api/v1
+          curl -sf -H "$AUTH" -H 'Content-Type: application/json' -X POST $G/knowledge-bases \
+            -d '{"name":"smoke","embedding_model":"ollama/all-minilm","chunk_size":300,"chunk_overlap":30}' | tee /tmp/kb.json; echo
+          KB=$(jq -r '.id' /tmp/kb.json); jq -e '.embedding_dimensions == 384' /tmp/kb.json
+          printf '# Smoke guide\n\n## Refunds\n\nRefund requests must be sent within thirty days of purchase.\n\n## Shipping\n\nOrders ship from our warehouse in two business days.\n' > /tmp/guide.md
+          curl -sf -H "$AUTH" -H 'Content-Type: application/octet-stream' --data-binary @/tmp/guide.md \
+            "$G/knowledge-bases/$KB/documents?filename=guide.md" | tee /tmp/up.json; echo
+          DOC=$(jq -r '.document.id' /tmp/up.json); jq -e '.outcome == "created"' /tmp/up.json
+          for i in $(seq 1 60); do
+            curl -sf -H "$AUTH" $G/documents/$DOC > /tmp/doc.json
+            jq -e '.status == "indexed" or .status == "failed"' /tmp/doc.json >/dev/null && break; sleep 2
+          done
+          jq '{status, chunk_count, error_code, jobs: [.jobs[] | {status, attempts}]}' /tmp/doc.json
+          jq -e '.status == "indexed" and .chunk_count >= 2' /tmp/doc.json
+          echo "duplicate upload is detected"
+          curl -sf -H "$AUTH" -H 'Content-Type: application/octet-stream' --data-binary @/tmp/guide.md \
+            "$G/knowledge-bases/$KB/documents?filename=copy.md" | jq -e '.outcome == "duplicate"'
+          echo "file type is checked by content, not extension"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$AUTH" -H 'Content-Type: application/octet-stream' \
+            --data-binary 'not a pdf' "$G/knowledge-bases/$KB/documents?filename=fake.pdf")" = "415"
+          curl -sf -H "$AUTH" -H 'Content-Type: application/json' -X POST $G/knowledge-bases/$KB/search \
+            -d '{"query":"how long do I have to ask for a refund","k":2}' | tee /tmp/s.json; echo
+          jq -e '.data[0].content | test("Refund")' /tmp/s.json
+          echo "web BFF upload path"
+          curl -sf -H 'Content-Type: application/octet-stream' --data-binary 'Plain text note about invoices.' \
+            "http://localhost:3000/api/knowledge-bases/$KB/documents?filename=note.txt" | jq -e '.outcome == "created"'
+          echo "delete removes chunks and the stored file"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$AUTH" -X DELETE $G/documents/$DOC)" = "204"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$AUTH" $G/documents/$DOC)" = "404"
+          test "$(docker compose exec -T postgres psql -U ragzentro -d ragzentro -tAc \
+            "select count(*) from document_chunks where document_id = '$DOC'")" = "0"
+          test "$(docker compose exec -T ai-engine sh -c "find /app/data/storage -path '*$DOC*' -type f | wc -l")" = "0"
       - if: failure()
         run: docker compose logs --no-color | tail -200
       - if: always()

@@ -6,6 +6,8 @@ import "server-only";
  */
 
 const MAX_BODY_BYTES = 1_048_576;
+/** Document uploads (raw bytes). Must match the gateway's KnowledgeController limit. */
+export const MAX_UPLOAD_BYTES = 50 * 1_048_576;
 
 export function gatewayBase(): string {
   return (process.env.RAGZ_API_URL ?? "http://localhost:8080").replace(/\/+$/, "");
@@ -27,6 +29,8 @@ export interface ProxyOptions {
   method?: "GET" | "POST" | "DELETE";
   /** Body forwarded as JSON (already-serialized). */
   body?: string;
+  /** Raw bytes forwarded as application/octet-stream (document uploads). */
+  binary?: ArrayBuffer;
   /** Abort the upstream call when the browser disconnects (important for streaming). */
   signal?: AbortSignal;
   /** Overall timeout; omit for streaming responses. */
@@ -39,6 +43,9 @@ export async function proxyToGateway(path: string, options: ProxyOptions = {}): 
   if (options.body !== undefined && new TextEncoder().encode(options.body).length > MAX_BODY_BYTES) {
     return problem(413, "Request too large", "The request body exceeds 1 MiB.", correlationId);
   }
+  if (options.binary !== undefined && options.binary.byteLength > MAX_UPLOAD_BYTES) {
+    return problem(413, "File too large", "Files may be at most 50 MB.", correlationId);
+  }
   const signals = [options.signal, options.timeoutMs ? AbortSignal.timeout(options.timeoutMs) : undefined]
     .filter((s): s is AbortSignal => s !== undefined);
   try {
@@ -49,8 +56,9 @@ export async function proxyToGateway(path: string, options: ProxyOptions = {}): 
         "X-Correlation-ID": correlationId,
         ...authHeaders(),
         ...(options.body !== undefined ? { "Content-Type": "application/json" } : {}),
+        ...(options.binary !== undefined ? { "Content-Type": "application/octet-stream" } : {}),
       },
-      body: options.body,
+      body: options.body ?? options.binary,
       cache: "no-store",
       signal: signals.length ? AbortSignal.any(signals) : undefined,
     });

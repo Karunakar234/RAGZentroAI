@@ -16,7 +16,7 @@ test("home page renders the brand, roadmap and foundation cards", async ({ page 
   await page.goto("/");
   await expect(page).toHaveTitle(/RAGZentro AI/);
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Unlimited AI Intelligence");
-  await expect(page.getByText("Release 2 of 20")).toBeVisible();
+  await expect(page.getByText("Release 3 of 20")).toBeVisible();
   await expect(page.getByText("PostgreSQL + pgvector").first()).toBeVisible();
 });
 

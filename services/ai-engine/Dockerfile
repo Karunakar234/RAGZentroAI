@@ -9,10 +9,13 @@ COPY src ./src
 RUN uv sync --frozen --no-dev
 
 FROM python:3.13-slim
-RUN useradd --system --uid 10001 --no-create-home app
+RUN useradd --system --uid 10001 --no-create-home app \
+ && mkdir -p /app/data/storage && chown -R app:app /app/data
 WORKDIR /app
 COPY --from=build --chown=app:app /app /app
-ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
+# Uploaded originals live here; mount a volume on it (docker-compose: ai-storage).
+ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 RAGZ_STORAGE_DIR=/app/data/storage
+VOLUME ["/app/data/storage"]
 USER app
 EXPOSE 8001
 HEALTHCHECK --interval=15s --timeout=3s --retries=5 \
