@@ -54,16 +54,33 @@ public class AiEngineProxy {
 
     public void forward(String method, String enginePath, byte[] body, UUID organizationId, HttpServletResponse out)
             throws IOException {
-        HttpRequest.BodyPublisher publisher = body == null || body.length == 0
-            ? HttpRequest.BodyPublishers.noBody()
-            : HttpRequest.BodyPublishers.ofByteArray(body);
+        boolean hasBody = body != null && body.length > 0;
+        forward(method, enginePath,
+            hasBody ? HttpRequest.BodyPublishers.ofByteArray(body) : HttpRequest.BodyPublishers.noBody(),
+            hasBody ? "application/json" : null, organizationId, out);
+    }
+
+    /**
+     * Streams a raw request body (an upload) to the ai-engine without buffering it in memory.
+     * {@code length} must be the exact byte count (the client's Content-Length, which the servlet
+     * container enforces).
+     */
+    public void forwardStream(String enginePath, InputStream body, long length, UUID organizationId,
+                              HttpServletResponse out) throws IOException {
+        HttpRequest.BodyPublisher publisher = HttpRequest.BodyPublishers.fromPublisher(
+            HttpRequest.BodyPublishers.ofInputStream(() -> body), length);
+        forward("POST", enginePath, publisher, "application/octet-stream", organizationId, out);
+    }
+
+    private void forward(String method, String enginePath, HttpRequest.BodyPublisher publisher, String contentType,
+                         UUID organizationId, HttpServletResponse out) throws IOException {
         HttpRequest.Builder req = HttpRequest.newBuilder(URI.create(config.baseUrl() + enginePath))
             .timeout(config.requestTimeout())
             .header("Accept", "application/json, text/event-stream")
             .header("X-Organization-ID", organizationId.toString())
             .method(method, publisher);
-        if (body != null && body.length > 0) {
-            req.header("Content-Type", "application/json");
+        if (contentType != null) {
+            req.header("Content-Type", contentType);
         }
         String correlationId = MDC.get(CorrelationIdFilter.MDC_KEY);
         if (correlationId != null) {

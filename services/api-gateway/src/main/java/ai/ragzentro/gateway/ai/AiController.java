@@ -13,11 +13,8 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.http.ProblemDetail;
-import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
-import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -45,6 +42,8 @@ public class AiController {
 
     /** Thrown for client errors detected before forwarding. */
     static class BadRequest extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
         final HttpStatus status;
 
         BadRequest(HttpStatus status, String message) {
@@ -53,7 +52,7 @@ public class AiController {
         }
     }
 
-    private static byte[] readJsonBody(HttpServletRequest request) throws IOException {
+    static byte[] readJsonBody(HttpServletRequest request) throws IOException {
         String type = request.getContentType();
         if (type == null || !MediaType.parseMediaType(type).isCompatibleWith(MediaType.APPLICATION_JSON)) {
             throw new BadRequest(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Content-Type must be application/json");
@@ -125,18 +124,5 @@ public class AiController {
             throw new BadRequest(HttpStatus.BAD_REQUEST, "days must be between 1 and 366");
         }
         proxy.forward("GET", "/v1/usage/summary?days=" + days, null, principal.organizationId(), response);
-    }
-
-    @ExceptionHandler(BadRequest.class)
-    ResponseEntity<ProblemDetail> badRequest(BadRequest e) {
-        return ResponseEntity.status(e.status).body(ProblemDetail.forStatusAndDetail(e.status, e.getMessage()));
-    }
-
-    @ExceptionHandler(AiEngineProxy.EngineUnavailableException.class)
-    ResponseEntity<ProblemDetail> engineDown() {
-        ProblemDetail p = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_GATEWAY,
-            "The AI engine is not reachable. Try again shortly.");
-        p.setTitle("AI engine unavailable");
-        return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(p);
     }
 }

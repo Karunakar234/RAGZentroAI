@@ -4,6 +4,9 @@ spring:
   threads:
     virtual:
       enabled: true
+  servlet:
+    multipart:
+      enabled: false   # uploads are raw octet-stream bodies streamed to the ai-engine (see KnowledgeController)
   datasource:
     url: ${RAGZ_DB_JDBC_URL:jdbc:postgresql://localhost:5432/ragzentro}
     username: ${RAGZ_DB_USER:ragzentro}
