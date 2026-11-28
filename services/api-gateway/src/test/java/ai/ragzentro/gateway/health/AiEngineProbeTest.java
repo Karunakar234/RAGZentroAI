@@ -42,7 +42,7 @@ class AiEngineProbeTest {
     }
 
     private static AiEngineProbe probe(String url, String token, Duration timeout) {
-        return new AiEngineProbe(new RagzProperties("t", new RagzProperties.AiEngine(url, token, timeout), null));
+        return new AiEngineProbe(new RagzProperties("t", null, new RagzProperties.AiEngine(url, token, timeout, null), null, null));
     }
 
     @AfterEach
@@ -90,7 +90,7 @@ class AiEngineProbeTest {
 
     @Test
     void tokenIsMaskedInToString() {
-        assertThat(new RagzProperties.AiEngine("http://x/", "very-secret", null).toString())
+        assertThat(new RagzProperties.AiEngine("http://x/", "very-secret", null, null).toString())
             .doesNotContain("very-secret").contains("***").contains("baseUrl=http://x,");
     }
 }

@@ -31,10 +31,16 @@ class UnsafeProviderUrl(ValueError):
 def _check_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address, allow_private: bool) -> None:
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         ip = ip.ipv4_mapped
-    if ip.is_link_local or ip.is_unspecified or ip.is_multicast or ip.is_reserved:
+    # Order matters: link-local (incl. cloud metadata) and unspecified are refused first. Loopback is
+    # checked before `is_reserved`, because Python marks IPv6 ::1 as reserved (::/8).
+    if ip.is_link_local or ip.is_unspecified or ip.is_multicast:
         raise UnsafeProviderUrl("provider URL resolves to a forbidden address")
-    if (ip.is_loopback or ip.is_private) and not allow_private:
-        raise UnsafeProviderUrl("provider URL resolves to a private address, which is not allowed here")
+    if ip.is_loopback or ip.is_private:
+        if not allow_private:
+            raise UnsafeProviderUrl("provider URL resolves to a private address, which is not allowed here")
+        return
+    if ip.is_reserved:
+        raise UnsafeProviderUrl("provider URL resolves to a forbidden address")
 
 
 def parse(url: str) -> tuple[str, str, int]:

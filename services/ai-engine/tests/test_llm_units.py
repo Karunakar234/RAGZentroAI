@@ -86,7 +86,16 @@ def test_always_forbidden_urls(url: str) -> None:
         asyncio.run(validate_provider_url(url, allow_private=True))
 
 
-@pytest.mark.parametrize("url", ["http://127.0.0.1:11434", "http://10.0.0.5/v1", "http://localhost:1234/v1"])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1:11434",
+        "http://10.0.0.5/v1",
+        "http://localhost:1234/v1",
+        "http://[::1]:1234/v1",
+        "http://[fd00::5]/v1",
+    ],
+)
 def test_private_urls_depend_on_policy(url: str) -> None:
     asyncio.run(validate_provider_url(url, allow_private=True))
     with pytest.raises(UnsafeProviderUrl):

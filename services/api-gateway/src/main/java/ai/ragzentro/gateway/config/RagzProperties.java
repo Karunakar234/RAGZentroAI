@@ -6,7 +6,12 @@ import java.util.UUID;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
-/** Typed application settings bound from the {@code ragz.*} namespace. */
+/**
+ * Typed application settings bound from the {@code ragz.*} namespace.
+ *
+ * <p>Records here must keep a SINGLE constructor: Spring Boot binds through it, and an extra
+ * convenience constructor makes binding fail ("No default constructor found").
+ */
 @ConfigurationProperties(prefix = "ragz")
 public record RagzProperties(String version, String environment, AiEngine aiEngine, Web web, Security security) {
 
@@ -21,11 +26,6 @@ public record RagzProperties(String version, String environment, AiEngine aiEngi
         security = security == null ? new Security(null, false) : security;
     }
 
-    /** Convenience constructor kept for tests written before v0.2. */
-    public RagzProperties(String version, AiEngine aiEngine, Web web) {
-        this(version, null, aiEngine, web, null);
-    }
-
     public boolean isProduction() {
         return "production".equalsIgnoreCase(environment);
     }
@@ -37,10 +37,6 @@ public record RagzProperties(String version, String environment, AiEngine aiEngi
             internalToken = internalToken == null ? "" : internalToken;
             timeout = timeout == null ? Duration.ofSeconds(3) : timeout;
             requestTimeout = requestTimeout == null ? Duration.ofMinutes(5) : requestTimeout;
-        }
-
-        public AiEngine(String baseUrl, String internalToken, Duration timeout) {
-            this(baseUrl, internalToken, timeout, null);
         }
 
         @Override

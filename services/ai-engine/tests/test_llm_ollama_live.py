@@ -48,11 +48,19 @@ def client() -> Any:
         yield c
 
 
+def _find(models: list[dict[str, Any]], name: str) -> dict[str, Any]:
+    """Ollama lists untagged pulls as "<name>:latest"."""
+    wanted = {f"ollama/{name}", f"ollama/{name}:latest"}
+    match = next((m for m in models if m["id"] in wanted), None)
+    assert match, f"{name} not in {[m['id'] for m in models]}"
+    return match
+
+
 @live
 def test_real_models_are_discovered_with_capabilities(client: TestClient) -> None:
-    models = {m["id"]: m for m in client.get("/v1/models", headers=H).json()["data"]}
-    assert models[f"ollama/{CHAT}"]["capabilities"]["chat"] is True
-    assert models[f"ollama/{EMBED}"]["capabilities"]["embeddings"] is True
+    models = client.get("/v1/models", headers=H).json()["data"]
+    assert _find(models, CHAT)["capabilities"]["chat"] is True
+    assert _find(models, EMBED)["capabilities"]["embeddings"] is True
 
 
 @live

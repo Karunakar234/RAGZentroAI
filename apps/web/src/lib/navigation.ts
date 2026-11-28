@@ -1,5 +1,5 @@
 import {
-  Activity, BarChart3, Blocks, Bot, BookOpen, Boxes, Brain, Cable, Coins, Database, FileSearch, FlaskConical,
+  Activity, BarChart3, Bot, BookOpen, Boxes, Brain, Cable, Coins, Database, FileSearch, FlaskConical,
   FolderKanban, GitBranch, History, Home, KeyRound, Layers, LibraryBig, type LucideIcon, MessagesSquare, Network,
   Plug, ScrollText, Settings, Shield, Sparkles, Terminal, Users, Workflow,
 } from "lucide-react";
@@ -27,7 +27,7 @@ export const NAVIGATION: NavGroup[] = [
   { title: "Workspace", items: [
     item("Home", "/", Home, "v0.1", true),
     item("AI Chat", "/chat", MessagesSquare, "v0.4"),
-    item("Playground", "/playground", Sparkles, "v0.2"),
+    item("Playground", "/playground", Sparkles, "v0.2", true),
   ] },
   { title: "Knowledge", items: [
     item("Knowledge Bases", "/knowledge", LibraryBig, "v0.3"),
@@ -45,8 +45,7 @@ export const NAVIGATION: NavGroup[] = [
     item("Memory", "/memory", Brain, "v0.13"),
   ] },
   { title: "Models & Integrations", items: [
-    item("Models", "/models", Blocks, "v0.2"),
-    item("Providers", "/providers", Cable, "v0.2"),
+    item("Models & Providers", "/providers", Cable, "v0.2", true),
     item("Embeddings", "/embeddings", GitBranch, "v0.3"),
     item("Connectors", "/connectors", Plug, "v0.12"),
     item("MCP Tools", "/mcp", Terminal, "v0.12"),
@@ -55,7 +54,7 @@ export const NAVIGATION: NavGroup[] = [
     item("Evaluation Studio", "/evaluation", FlaskConical, "v0.17"),
     item("Execution History", "/executions", History, "v0.8"),
     item("Monitoring", "/monitoring", Activity, "v0.19"),
-    item("Cost & Tokens", "/costs", Coins, "v0.2"),
+    item("Cost & Tokens", "/costs", Coins, "v0.2", true),
   ] },
   { title: "Administration", items: [
     item("Developer Portal", "/developers", ScrollText, "v0.15"),
@@ -72,4 +71,4 @@ export const RELEASES = [
   "v0.11", "v0.12", "v0.13", "v0.14", "v0.15", "v0.16", "v0.17", "v0.18", "v0.19", "v1.0",
 ] as const;
 
-export const CURRENT_RELEASE = "v0.1";
+export const CURRENT_RELEASE = "v0.2";

@@ -18,14 +18,14 @@ export default function HomePage() {
   return (
     <div className="space-y-6">
       <section>
-        <Badge tone="accent">Foundation release · {CURRENT_RELEASE}</Badge>
+        <Badge tone="accent">Release {CURRENT_RELEASE} · Universal model gateway</Badge>
         <h1 className="mt-3 text-3xl font-semibold tracking-tight md:text-4xl">
           One Platform.{" "}
           <span className="bg-gradient-to-r from-accent to-accent-2 bg-clip-text text-transparent">Unlimited AI Intelligence.</span>
         </h1>
         <p className="mt-2 max-w-2xl text-muted">
-          RAGZentro AI is an open-source RAG and agentic AI platform. This release lays the foundation: services,
-          database, security and observability. The modules in the sidebar unlock release by release.
+          RAGZentro AI is an open-source RAG and agentic AI platform. Chat with local or cloud models in the
+          Playground, connect providers with your own keys, and track every token. More modules unlock release by release.
         </p>
       </section>
 
@@ -46,7 +46,7 @@ export default function HomePage() {
               </li>
             ))}
           </ol>
-          <p className="mt-3 text-xs text-muted">Next: v0.2: Universal AI model gateway</p>
+          <p className="mt-3 text-xs text-muted">Next: v0.3: Document ingestion &amp; indexing</p>
         </Card>
       </div>
 

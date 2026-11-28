@@ -20,7 +20,7 @@ class SystemHealthServiceTest {
     }
 
     private static SystemHealthService service(HealthProbe... probes) {
-        return new SystemHealthService(List.of(probes), new RagzProperties("0.1.0", null, null));
+        return new SystemHealthService(List.of(probes), new RagzProperties("0.1.0", null, null, null, null));
     }
 
     @Test
