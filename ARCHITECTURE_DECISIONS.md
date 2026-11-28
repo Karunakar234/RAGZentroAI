@@ -29,5 +29,26 @@
 **Context:** The shadcn CLI fetches components from its registry at install time.
 **Decision:** v0.1 includes small Button/Card/Badge components written in the shadcn convention (cva + tailwind-merge). The shadcn CLI can be adopted later without API changes.
 
-## ADR-008: Versions pinned at v0.1
+## ADR-008: Versions pinned at v0.1 (v0.2 adds cryptography 50, psycopg-pool 3.3, server-only)
 Next.js 16.4.6 · React 19.3 · Tailwind 4.3 · TanStack Query 5.108 · Spring Boot 4.1.1 · springdoc 3.1.1 · Java 21 · FastAPI 0.165 · Pydantic 2 · psycopg 3.3 · PostgreSQL 16 + pgvector. Spring Boot 3.5 was rejected because its open-source support ended on 2026-06-30. Lockfiles: `apps/web/package-lock.json`, `services/ai-engine/uv.lock`, and Maven via the Spring Boot BOM.
+
+## ADR-009: Least-privilege application database role (accepted, v0.2)
+**Context:** Integration tests showed that a superuser connection ignores RLS even with `FORCE ROW LEVEL SECURITY`, and the official Postgres image makes `POSTGRES_USER` a superuser.
+**Decision:** Migrations run as the schema owner. Services connect as `ragz_app` (NOSUPERUSER, NOBYPASSRLS, NOCREATEDB, NOCREATEROLE), created NOLOGIN by V3 and given a password by deployment (Docker init script). Default privileges cover future tables. Audit events are append-only. The ai-engine readiness check reports `rls_enforced` and fails in production when it is false.
+**Consequences:** Two sets of DB credentials to manage. In return, tenant isolation no longer depends on application code being correct.
+
+## ADR-010: Fallback only before the first token (accepted, v0.2)
+**Decision:** The router tries the next model only when a provider fails before producing output. After the first token, a failure ends the stream with an `error` event (`partial: true`). Invalid requests (HTTP 400/413/422) are never retried on other models.
+**Consequences:** Users never see two different models' answers spliced together. A long answer that breaks midway must be retried by the user.
+
+## ADR-011: Provider secrets encrypted in the database (accepted, v0.2)
+**Decision:** AES-256-GCM with a 96-bit random nonce and AAD = organization + provider name. The master key is `RAGZ_SECRETS_KEY` (env; a secret manager in production). Plaintext exists only in memory for the duration of a request.
+**Consequences:** A database leak alone does not expose keys. Losing the master key means re-entering provider keys; key versioning and rotation are planned for v0.18.
+
+## ADR-012: Bootstrap API key until OIDC (accepted, v0.2)
+**Decision:** One API key (`RAGZ_API_KEY`) maps to the default organization. The web BFF holds it server-side. The `dev-open` flag (development only) lets local setups run without a key.
+**Consequences:** Single-tenant only until v0.18. The principal type (`TenantPrincipal`) and the org propagation path are already in place, so OIDC slots in without changing the proxy or the ai-engine.
+
+## ADR-013: Custom SSE event protocol (accepted, v0.2)
+**Decision:** Streaming uses named events `start` (chosen model, fallback attempts), `delta` (text), `done` (usage, cost, latency) and `error` (code, partial flag), not the raw OpenAI chunk format.
+**Consequences:** The UI gets fallback and accounting information it needs without parsing provider-specific chunks. An OpenAI-compatible facade for third-party SDKs can be added later as a separate route.

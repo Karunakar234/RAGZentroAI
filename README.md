@@ -6,7 +6,7 @@ RAGZentro AI is an open-source, local-first platform for retrieval-augmented gen
 
 [![CI](https://github.com/Karunakar234/RAGZentroAI/actions/workflows/ci.yml/badge.svg)](https://github.com/Karunakar234/RAGZentroAI/actions/workflows/ci.yml)
 
-> **Status: v0.1.1 — Project foundation (verified).** Services, database, security baseline, health checks and CI are in place. AI features arrive from v0.2 onward. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for what has been verified and [ROADMAP.md](ROADMAP.md) for what comes next.
+> **Status: v0.2.0 — Universal AI model gateway (verified).** Chat with local Ollama models or any OpenAI-compatible provider (OpenAI, Groq, DeepSeek, OpenRouter, Mistral, xAI, LM Studio) through one API, with streaming, automatic fallback, encrypted keys and per-request token and cost tracking. Document ingestion arrives in v0.3. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for what has been verified and [ROADMAP.md](ROADMAP.md) for what comes next.
 
 ## Architecture at a glance
 ```
@@ -24,10 +24,22 @@ Requirements: Docker Desktop (Windows/macOS) or Docker Engine + Compose (Linux),
 ```bash
 git clone https://github.com/Karunakar234/RAGZentroAI.git
 cd RAGZentroAI
-cp .env.example .env          # then set POSTGRES_PASSWORD
+cp .env.example .env
+# edit .env: set POSTGRES_PASSWORD, RAGZ_DB_APP_PASSWORD, RAGZ_API_KEY (32+ chars) and RAGZ_SECRETS_KEY
+#   (the comments in .env.example show one-line commands that generate each value)
 docker compose up --build     # add --profile ollama to also run Ollama in Docker
 ```
-Open http://localhost:3000. The **System status** card shows every service. API docs are at http://localhost:8080/swagger-ui.html.
+Open http://localhost:3000. The **System status** card shows every service.
+- **Playground**: pick a model and chat (install a local model first: `ollama pull qwen3:8b`).
+- **Models & Providers**: add OpenAI, Groq, OpenRouter… with your own key (encrypted at rest).
+- **Cost & Tokens**: usage per model.
+- API docs: http://localhost:8080/swagger-ui.html. API calls need `Authorization: Bearer <RAGZ_API_KEY>`.
+
+```bash
+curl -N http://localhost:8080/api/v1/chat/completions -H "Authorization: Bearer $RAGZ_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"ollama/qwen3:8b","stream":true,"messages":[{"role":"user","content":"Hello!"}]}'
+```
 
 ## Quick start (without Docker)
 | Component | Command |

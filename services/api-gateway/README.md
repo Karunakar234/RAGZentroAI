@@ -12,7 +12,13 @@ mvn spring-boot:run
 | `GET /api/v1/health` | public | Aggregated health (database **required**, ai-engine optional) → 200 / 503 |
 | `GET /actuator/health/liveness`, `/readiness` | public | Kubernetes / Docker probes |
 | `GET /v3/api-docs`, `/swagger-ui.html` | public (disable with `RAGZ_API_DOCS_ENABLED=false`) | OpenAPI |
-| everything else | **401** | Deny-by-default until OIDC lands |
+| `GET /api/v1/models`, `POST /api/v1/chat/completions` (SSE), `POST /api/v1/embeddings` | `Authorization: Bearer <RAGZ_API_KEY>` | Model gateway (proxied to ai-engine) |
+| `GET/POST /api/v1/providers`, `DELETE /api/v1/providers/{id}`, `GET /api/v1/usage/summary` | API key | Providers and usage |
+| everything else | **401** | Deny-by-default |
+
+Auth (v0.2 placeholder until OIDC in v0.18): `RAGZ_API_KEY` (≥ 32 chars). `RAGZ_AUTH_DEV_OPEN=true` lets requests without credentials act as the default organization in development; the app refuses to start with it in production.
+
+Database: runtime connects as `ragz_app` (`RAGZ_DB_USER`/`RAGZ_DB_PASSWORD`); Flyway uses the owner (`RAGZ_DB_MIGRATION_USER`/`RAGZ_DB_MIGRATION_PASSWORD`).
 
 Flyway applies `/database/migrations` at startup (`RAGZ_MIGRATIONS_LOCATION`).
 

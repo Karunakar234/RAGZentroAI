@@ -1,26 +1,33 @@
 # Performance Report
 
-_Version 0.1.0 · 2026-11-27 · Sandbox: Linux x86_64, 16 vCPU, 7 GB RAM. Local loopback measurements, single client, no load testing yet._
+_Version 0.2.0 · 2026-11-28 · Sandbox: Linux x86_64, 16 vCPU, 7 GB RAM. Loopback, single client, sequential requests; no load testing yet._
 
 ## Measured
 | Measurement | Method | Result |
 |---|---|---|
-| ai-engine `GET /health/live` | 300 sequential requests (httpx) | p50 **1.18 ms**, p95 1.56 ms, max 2.54 ms |
-| ai-engine `GET /health/ready` (real Postgres, Ollama absent) | 100 sequential requests | p50 **14.9 ms**, p95 21.9 ms, max 27.2 ms |
-| ai-engine memory | RSS of the uvicorn process after the runs above | **≈ 82 MB** |
-| web home page (`/`, prerendered) | curl, warm | **43 ms** total |
-| web production build | `next build` | compiled in 6.8 s (cold) |
+| ai-engine **gateway overhead**, non-streaming chat | 300 requests through the full app (routing, adapter, accounting, JSON) against an instant fake provider; usage sink in memory | p50 **3.78 ms**, p95 5.50 ms |
+| ai-engine gateway overhead, streaming chat (full SSE read) | same | p50 **5.42 ms**, p95 8.07 ms |
+| ai-engine `GET /v1/models` (fake provider) | same | p50 3.78 ms, p95 5.62 ms |
+| Usage record write | 200 inserts, pooled connection, RLS transaction as `ragz_app`, real Postgres | p50 **1.02 ms**, p95 1.76 ms |
+| Usage summary query | 1 call, ~600 rows | 7.1 ms |
+| Live LLM test module in CI (6 tests incl. chat, streaming, fallback and embeddings on `qwen3:0.6b`, CPU runner) | pytest wall time | 2.9 s total |
+| ai-engine `/health/live` (v0.1 baseline) | 300 requests | p50 1.18 ms |
+| ai-engine `/health/ready` (v0.1 baseline, new connection per check) | 100 requests | p50 14.9 ms |
+
+**Interpretation:** the platform adds about 4–6 ms per model call. That's negligible next to LLM generation time (seconds). Usage accounting adds about 1 ms.
 
 ## Not measured (and why)
 | Item | Reason |
 |---|---|
-| api-gateway latency distribution and memory | builds only in CI; no load test yet. Single CI observation: database probe 3 ms, ai-engine probe 32 ms (one sample each, not a benchmark) |
-| Retrieval latency, AI response latency | no retrieval or LLM features in v0.1 |
-| Docker image sizes, cold start | images build in CI but sizes/startup were not recorded yet |
+| api-gateway proxy overhead and memory | the gateway builds only in CI; no load test yet |
+| Time-to-first-token / tokens per second for real models | depends on hardware and model, and CI CPU runners aren't representative. Planned as a benchmark in `benchmarks/` (v0.17/v0.19) |
+| Concurrency / throughput | no load test yet (v0.19) |
 
-## Identified bottlenecks
-1. **`/health/ready` opens a new PostgreSQL connection on every call** (~13 ms of the 15 ms). Acceptable for probes; introduce a psycopg connection pool in v0.3, when the engine starts doing real database work.
-2. Health checks already run in parallel (asyncio.gather / virtual threads), so total time ≈ the slowest dependency rather than the sum.
+## Identified bottlenecks / risks
+1. `GET /v1/models` with N Ollama models calls `/api/show` N times on a cold cache (cached for 60 s afterwards). Acceptable for typical local setups (< 30 models).
+2. The provider registry reads providers from the database on each request (one small indexed query). Add a short-TTL cache if it shows up in profiles.
+3. `/health/ready` still opens a new DB connection per probe; it could use the pool now that one exists.
 
 ## Optimization results
-None this iteration (baseline only). Future changes will be compared against these numbers.
+- Usage writes use the new connection pool (`psycopg_pool`) instead of per-call connections.
+- Provider discovery queries all providers concurrently with a 10 s cap per provider, so one slow provider can't block the list.

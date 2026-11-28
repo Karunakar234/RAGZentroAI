@@ -26,13 +26,28 @@ Browser ─GET /api/health─► web BFF ─GET /api/v1/health (X-Correlation-ID
 ```
 Status rules: a required dependency down → `down` (HTTP 503); an optional one down → `degraded` (HTTP 200).
 
+## Model gateway (v0.2)
+```
+Browser ─► web BFF /api/chat ─► gateway /api/v1/chat/completions ─► ai-engine /v1/chat/completions
+           (server-held API key)  (API-key auth, allow-list,           ├─ ProviderRegistry: built-in "ollama" + org providers (DB, keys decrypted in memory, SSRF re-check)
+                                   org from principal, 1 MiB limit,    ├─ ModelService: candidates = [model, ...fallbacks]; fallback only before the first token
+                                   SSE flushed per chunk)              ├─ Adapters: OllamaProvider · OpenAICompatibleProvider
+                                                                       └─ UsageSink → model_usage (tokens measured/estimated, cost, latency)
+```
+Model ids are `<provider>/<model>`, e.g. `ollama/qwen3:8b` or `groq/llama-3.3-70b-versatile` (only the first `/` separates them).
+
+## Database roles (v0.2)
+| Role | Used by | Can |
+|---|---|---|
+| owner (`POSTGRES_USER`, superuser in Docker) | Flyway migrations only | everything |
+| `ragz_app` | api-gateway runtime, ai-engine | read/write data, **subject to RLS**; append-only audit events; no DDL |
+
 ## Data model (V1)
 `organizations` → `users`, `knowledge_bases` → `documents` → `document_chunks` (embedding `vector(768)`, generated `tsvector`, `parent_chunk_id` for parent-child retrieval) and `audit_events`. Every tenant-owned table has `organization_id` and a **forced RLS policy** keyed on the session setting `app.current_org`. When the setting is missing, queries return zero rows (fail closed).
 
 ## Planned evolution
 | Milestone | Change |
 |---|---|
-| v0.2 | `ai_engine.llm_gateway` module: provider adapters (Ollama first, then OpenAI-compatible, Anthropic, Gemini…), capability detection, streaming via SSE, token/cost accounting |
 | v0.3 | Ingestion pipeline (async jobs table + worker in ai-engine), embedding batches, document versioning |
 | v0.4–v0.7 | RAG strategy modules behind one `RetrievalStrategy` interface, each with its own tests and benchmarks |
 | v0.18 | OIDC resource server (JWT), RBAC, per-request `SET app.current_org`, audit trail |

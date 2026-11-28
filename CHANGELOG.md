@@ -2,6 +2,27 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: SemVer (0.x = pre-release).
 
+## [0.2.0] - 2026-11-28: Universal AI model gateway
+### Added
+- **Model gateway (ai-engine `llm` module):** provider interface; **Ollama** adapter (capability detection, `think=false` for thinking models) and **OpenAI-compatible** adapter (OpenAI, Groq, DeepSeek, OpenRouter, Mistral, xAI, LM Studio, vLLM); `GET /v1/models`, `POST /v1/chat/completions` (JSON or SSE `start`/`delta`/`done`/`error`), `POST /v1/embeddings`, provider CRUD and `GET /v1/usage/summary`.
+- **Automatic fallback** to up to 3 models, before the first token only; invalid requests are never retried.
+- **Usage & cost accounting** per request (`model_usage`): measured vs estimated tokens, cost from user-configured prices (local = $0, unknown = null), latency, fallback origin, correlation ID.
+- **Encrypted provider API keys** (AES-256-GCM bound to organization + provider, `RAGZ_SECRETS_KEY`).
+- **SSRF guard** for provider URLs.
+- **api-gateway:** bootstrap API-key authentication (`RAGZ_API_KEY`), `dev-open` development flag (refused in production), allow-listed streaming proxy for the model API with body limits.
+- **web:** Playground, Models & Providers and Cost & Tokens pages; BFF routes; SSE client parser.
+- **Database:** V2 (default organization, `model_providers`, `model_usage`, RLS) and V3 (least-privilege `ragz_app` role).
+- **CI:** real-LLM end-to-end job (Ollama + `qwen3:0.6b` / `all-minilm`); much stronger full-stack smoke test.
+### Security
+- **SEC-001 (High):** services previously connected as the Postgres superuser, which bypasses row-level security. They now use `ragz_app`; migrations run as the owner; readiness reports `rls_enforced`.
+### Fixed
+- SSRF guard rejected IPv6 loopback `::1`.
+- Blank secrets passed by Docker Compose (`""`) were treated as configured.
+### Upgrade notes
+- New `.env` values: `RAGZ_DB_APP_PASSWORD` (required), `RAGZ_API_KEY`, `RAGZ_SECRETS_KEY`, optional `RAGZ_AUTH_DEV_OPEN`.
+- **Existing Docker volume from v0.1:** the init script only runs on a new volume. Either recreate it (`docker compose down -v`, which deletes local data) or run once:
+  `docker compose exec postgres psql -U ragzentro -c "ALTER ROLE ragz_app LOGIN PASSWORD '<RAGZ_DB_APP_PASSWORD>'"` (after the gateway has applied V3).
+
 ## [0.1.1] - 2026-11-28: Fixes from the first CI run
 ### Fixed
 - **api-gateway** failed to start: `CorsConfigurationSource` was injected by type, but Spring MVC's `mvcHandlerMappingIntrospector` implements it too. Spring Security now resolves the named `corsConfigurationSource` bean via `Customizer.withDefaults()`. All 24 gateway tests pass.
