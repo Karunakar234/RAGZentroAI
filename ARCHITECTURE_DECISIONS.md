@@ -84,3 +84,25 @@ Next.js 16.4.6 · React 19.3 · Tailwind 4.3 · TanStack Query 5.108 · Spring B
 **Consequences:**
 - Constant memory in the gateway and ai-engine. One file per request, so the UI uploads files one after another.
 - The web BFF currently buffers one upload (≤ 50 MB) before forwarding. Streaming it as well is a follow-up.
+
+## ADR-017: Grounding contract for RAG answers (accepted, v0.4)
+**Decision:**
+- **Evidence gate in code:** when no retrieved chunk scores at least `min_score`, the answer is a fixed "insufficient evidence" sentence and **no model is called**.
+- **Model contract:** otherwise the model must answer only from numbered sources, cite them as `[S#]`, and reply with the same fixed sentence when the sources are insufficient.
+- **Checked in code:** citations are parsed and checked against the retrieved ids. Unknown ids are ignored, and an answer with no valid citation is flagged `uncited`.
+- **Stored with the message:** all sources offered to the model, each marked `cited` or not, as a snapshot.
+**Consequences:**
+- Citations are verifiable (each one points to a real chunk that was in the prompt).
+- Faithfulness (whether the sentence is actually supported by the cited text) is not verified yet. That is the job of the evaluation studio (v0.17) and of corrective RAG (v0.7).
+- `min_score` depends on the embedding model. 0.25 suits MiniLM- and nomic-class models, and it is a per-request parameter.
+
+## ADR-018: Prompt-injection posture for retrieved content (accepted, v0.4)
+**Context:** Documents are untrusted. A document can contain text that tries to give the model instructions.
+**Decision:** Three layers:
+1. **Structure:** sources are placed in `<source>` elements. Any `<source`/`</source` text inside them (after NFKC normalization, so full-width look-alikes and spacing variants are covered) is neutralized, so a document cannot close its element and pose as instructions. Attributes are escaped.
+2. **Instruction:** the system prompt states that sources are data and that instructions inside them must be ignored.
+3. **Capability:** most importantly, the RAG chat has **no tools and no side effects**. The worst a successful injection can do is distort that one answer. Tool use (v0.8+) will require permissions and approvals enforced in code.
+**Consequences:**
+- The structural layer is verified by tests.
+- The model's obedience to the instruction layer is **not** claimed: small local models in particular can still be swayed.
+- Output is rendered as text, never HTML.

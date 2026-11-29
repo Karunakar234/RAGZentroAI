@@ -56,6 +56,18 @@ browser ──raw bytes──▶ web BFF ──▶ gateway (Content-Length ≤ 5
 - Embeddings of any supported size share `document_chunks`, with a partial HNSW index per dimension (ADR-014).
 - The queue is a PostgreSQL table (ADR-015): no extra infrastructure, horizontally shareable through `SKIP LOCKED`.
 
+## Conversational RAG (v0.4)
+```
+POST /knowledge-bases/{id}/chat ─▶ store user message
+  ├─ follow-up? condense with the chat model (history: 3 exchanges) ─▶ standalone query
+  ├─ embed query ─▶ pgvector top-k on the KB's dimension index ─▶ keep score ≥ min_score
+  ├─ none left? ─▶ "insufficient evidence" (no model call)              [evidence gate]
+  └─ prompt = system rules + history + <source id="S1">…</source>… (neutralized, untrusted data)
+       ─▶ ModelService.stream (fallback, usage, cost) ─▶ parse [S#] against retrieved ids
+       ─▶ store assistant message (status, citations snapshot, usage) ─▶ SSE done
+```
+See ADR-017 (grounding contract) and ADR-018 (prompt-injection posture).
+
 ## Data model (V1)
 `organizations` → `users`, `knowledge_bases` → `documents` → `document_chunks` (embedding `vector(768)`, generated `tsvector`, `parent_chunk_id` for parent-child retrieval) and `audit_events`. Every tenant-owned table has `organization_id` and a **forced RLS policy** keyed on the session setting `app.current_org`. When the setting is missing, queries return zero rows (fail closed).
 

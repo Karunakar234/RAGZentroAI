@@ -6,7 +6,7 @@ RAGZentro AI is an open-source, local-first platform for retrieval-augmented gen
 
 [![CI](https://github.com/Karunakar234/RAGZentroAI/actions/workflows/ci.yml/badge.svg)](https://github.com/Karunakar234/RAGZentroAI/actions/workflows/ci.yml)
 
-> **Status: v0.3.0 — Document ingestion & indexing (verified).** Create knowledge bases, upload PDF, DOCX, Markdown, HTML and text files, and watch them get extracted, chunked and embedded in the background, with versioning, deduplication, retries and a search preview. This builds on v0.2's model gateway: local Ollama models or any OpenAI-compatible provider, with streaming, automatic fallback, encrypted keys and token and cost tracking. Answering questions over your documents (RAG chat with citations) arrives in v0.4. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for what has been verified and [ROADMAP.md](ROADMAP.md) for what comes next.
+> **Status: v0.4.0 — Conversational RAG with citations (verified).** Upload documents to a knowledge base, then ask questions in the AI Chat: answers stream from a local or cloud model, cite the exact passages they use (click a citation to see it), say so when the documents don't contain the answer, and understand follow-up questions. Built on v0.3's ingestion pipeline and v0.2's model gateway. Hybrid keyword + vector retrieval arrives in v0.5. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for what has been verified and [ROADMAP.md](ROADMAP.md) for what comes next.
 
 ## Architecture at a glance
 ```
@@ -33,6 +33,7 @@ Open http://localhost:3000. The **System status** card shows every service.
 - **Playground**: pick a model and chat (install a local model first: `ollama pull qwen3:8b`).
 - **Models & Providers**: add OpenAI, Groq, OpenRouter… with your own key (encrypted at rest).
 - **Cost & Tokens**: usage per model.
+- **AI Chat**: pick a knowledge base and ask questions; answers cite their sources like [S1].
 - **Knowledge Bases**: create one with an embedding model (for example `ollama pull nomic-embed-text`), open it, drop in documents, and inspect chunks or try a search.
 - API docs: http://localhost:8080/swagger-ui.html. API calls need `Authorization: Bearer <RAGZ_API_KEY>`.
 
@@ -46,6 +47,10 @@ curl http://localhost:8080/api/v1/knowledge-bases/$KB/documents?filename=guide.p
   -H "Content-Type: application/octet-stream" --data-binary @guide.pdf
 curl http://localhost:8080/api/v1/knowledge-bases/$KB/search -H "Authorization: Bearer $RAGZ_API_KEY" \
   -H "Content-Type: application/json" -d '{"query":"refund policy","k":5}'
+
+# Ask a question (Server-Sent Events; add "conversation_id" for follow-ups, "stream": false for JSON)
+curl -N http://localhost:8080/api/v1/knowledge-bases/$KB/chat -H "Authorization: Bearer $RAGZ_API_KEY" \
+  -H "Content-Type: application/json" -d '{"message":"What is the refund policy?","model":"ollama/qwen3:8b"}'
 ```
 
 ## Quick start (without Docker)
@@ -61,7 +66,7 @@ curl http://localhost:8080/api/v1/knowledge-bases/$KB/search -H "Authorization: 
 |---|---|
 | `apps/web` | Next.js workspace UI (Midnight Liquid Glass) |
 | `services/api-gateway` | Spring Boot: public API, security, Flyway migrations |
-| `services/ai-engine` | FastAPI: AI processing: model gateway (`llm/`), document ingestion (`ingestion/`); RAG strategies and agents as they land |
+| `services/ai-engine` | FastAPI: AI processing: model gateway (`llm/`), document ingestion (`ingestion/`), RAG chat (`rag/`); more RAG strategies and agents as they land |
 | `database/migrations` | The single source of truth for the schema (Flyway `V<n>__*.sql`) |
 | `tutorials/` | 12 runnable learning apps (Ollama) that explain the core techniques |
 | `packages/*`, other `services/*` | Planned modules; each README states its target milestone |

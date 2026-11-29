@@ -1,6 +1,6 @@
 # Implementation Status
 
-_Last updated: 2026-11-28 · Current version: **0.3.0** · Previous: 0.2.0_
+_Last updated: 2026-11-28 · Current version: **0.4.0** · Previous: 0.3.0_
 
 Legend: ✅ verified by tests that actually ran (locally or in CI) · 🟡 implemented, verification pending · ⬜ not started
 
@@ -73,16 +73,41 @@ Monorepo, Next.js / Spring Boot / FastAPI services, PostgreSQL + pgvector, RLS t
 | Malware scanning of uploads | v0.18 |
 | Connectors (web pages, Drive, GitHub) | v0.12 |
 
-## Overall progress
-3 of 20 releases verified complete (v0.1, v0.2, v0.3). Counted by releases, not by estimated effort.
+## v0.4: Basic & conversational RAG (✅ complete, verified 2026-11-28)
+| Area | Item | Status | Evidence |
+|---|---|---|---|
+| Chat API | `POST /api/v1/knowledge-bases/{id}/chat`: SSE (`retrieval`, `start`, `delta`, `done`/`error`) or JSON; model fallback and usage accounting reused from v0.2 | ✅ | 12 integration tests + `ChatProxyTest` (4) + **live test with real models** |
+| Citations | `[S#]` markers parsed (single, grouped, adjacent, lower case) and checked against retrieved ids; snapshot per citation (document, version, chunk, page, headings, excerpt, score) | ✅ | 6 parser unit tests; integration (`uncited` and unknown ids); **live: `qwen3:0.6b` answered "The daily meal allowance is 60 dollars. [S1]" and S1 was the correct chunk (score 0.566)** |
+| Insufficient evidence | Gate in code (no source ≥ `min_score` → fixed answer, **no model call**) + model contract (fixed sentence detected) | ✅ | integration (`model_called: false`, zero model requests) + model-reported case; E2E |
+| Follow-ups | Condensed by the chat model into a standalone query (history: 3 exchanges); falls back to the raw message if that fails; history also sent with the answer prompt | ✅ | integration (condense prompt contains the history; final prompt layout system/user/assistant/user); **live: real model condensed "And what about hotels in New York?" and retrieval found the New York hotel chunk** |
+| Persistence | Conversations + messages (V5, RLS, same-organization trigger, cascade with the knowledge base); statuses complete / insufficient_evidence / error / cancelled; partial answer kept on stop | ✅ | `checks.sql` 18–20 + integration |
+| Untrusted text | Sources delimited and neutralized (case, spacing, full-width variants); system prompt rules (ADR-018) | ✅ (structure) · ⚪ not claimed (model obedience) | `test_documents_are_delimited_data_and_cannot_close_their_source_element` + unit tests |
+| Tenant isolation | Chat, conversation read/list/delete, continuing another org's conversation → 404; conversation from another knowledge base → 404 | ✅ | integration |
+| Errors | Model failure → `error` event without upstream internals; failed turn persisted; embedding failure during retrieval handled | ✅ | integration |
+| Web | AI Chat page: knowledge-base/model pickers, conversation list, streaming, citation chips with passage view, sources panel → Document Explorer (`?doc=`), insufficient-evidence state, stop, follow-ups | ✅ | 4 unit + 10 E2E runs (5 tests × desktop/mobile) + axe; repeated 5× locally with no flakes |
 
-## Next milestone: v0.4 Basic & conversational RAG
+**v0.4 acceptance criteria:** 1 ✅ · 2 ✅ · 3 ✅ · 4 ✅ · 5 ✅ · 6 ✅ (structural defences and tests; see ADR-018 for what is not claimed) · 7 ✅ · 8 ✅.
+
+### Not in v0.4 (tracked, not claimed)
+| Item | Planned |
+|---|---|
+| Faithfulness checking (is each sentence supported by its citation?) and retrieval-quality metrics | v0.7 / v0.17 |
+| Hybrid (keyword + vector) retrieval and reranking; today it is vector-only | v0.5 |
+| Chat across several knowledge bases at once | v0.6 |
+| Renaming conversations, sharing, exporting | v0.15 |
+| Token-budget-aware history (it is fixed at 3 exchanges and 4,000 characters per message) | v0.6 |
+| Rate limits and spending limits on chat | v0.18 |
+
+## Overall progress
+4 of 20 releases verified complete (v0.1–v0.4). Counted by releases, not by estimated effort.
+
+## Next milestone: v0.5 Hybrid retrieval & reranking
 Acceptance criteria:
-1. Chat API (`POST /api/v1/knowledge-bases/{id}/chat`, SSE) that retrieves top-k chunks and answers with the chosen chat model.
-2. Every answer cites its sources (document, page, heading path); citations link to the chunk in the Document Explorer.
-3. When retrieval does not support an answer, the system says it has insufficient evidence instead of guessing.
-4. Follow-up questions are condensed into standalone queries using the conversation history.
-5. Conversations and messages are persisted per organization (RLS) and can be listed and deleted.
-6. Retrieved text is treated as untrusted data: prompt-injection tests show documents cannot change instructions.
-7. Web: AI Chat page with knowledge-base picker, streaming answers, expandable citations.
-8. Real-LLM test in CI: ingest a document, ask a question, the answer cites the right chunk.
+1. Keyword search over chunks (PostgreSQL full-text, `tsvector` + GIN, language-aware) next to vector search.
+2. Reciprocal rank fusion of keyword and vector results, with tunable weights per knowledge base.
+3. Optional cross-encoder reranking of the fused candidates (local model; off by default when unavailable), with latency reported.
+4. Metadata filters (document, file type, date range, headings) applied in SQL, never after the fact.
+5. Retrieval strategy selectable per request and per knowledge base (vector / keyword / hybrid / hybrid + rerank); the chat uses it.
+6. A small labelled evaluation set in the repo, with Recall@k and MRR reported for each strategy, measured on real embeddings in CI.
+7. Changing a knowledge base's embedding model re-embeds its documents (deferred from v0.3).
+8. Web: strategy and filter controls in the search preview and the chat.

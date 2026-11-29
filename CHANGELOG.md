@@ -2,6 +2,33 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: SemVer (0.x = pre-release).
 
+## [0.4.0] - 2026-11-28: Basic & conversational RAG
+### Added
+- **Answers with citations:** `POST /api/v1/knowledge-bases/{id}/chat` streams by default (Server-Sent Events). It sends:
+  - `retrieval`: the conversation, the standalone query and the retrieved sources.
+  - `start` and `delta` as the answer is generated.
+  - `done`: the outcome, the cited sources and usage/cost, or `error` instead.
+  - Send `"stream": false` to get one JSON result instead.
+- **Citations:** the model cites passages as `[S1]`, and the citation ids are checked against the sources that were retrieved. Each citation keeps a snapshot (document, version, chunk, page, heading path, excerpt, score), so old answers stay explainable after the documents change.
+- **"Insufficient evidence"** is decided in two places:
+  - In code: if no source scores above `min_score` (default 0.25), the model is not called at all.
+  - By the model: when the sources don't contain the answer, it replies with a fixed sentence, which is detected.
+  - Either way the outcome is reported as `insufficient_evidence`, never as a guess.
+- **Follow-up questions** are rewritten into a standalone search query by the chat model, using the last 3 exchanges. If that rewrite fails, the turn falls back to the raw message. The last 3 exchanges are also sent as history.
+- **Saved conversations:** `GET /api/v1/conversations[?knowledge_base_id=]`, `GET` and `DELETE /api/v1/conversations/{id}`. Messages store their status (complete, insufficient_evidence, error or cancelled), model, standalone query and usage. A stopped answer keeps what was generated so far.
+- **Prompt-injection hardening** (ADR-018): retrieved text goes into delimited `<source>` elements. Any source tags inside documents are neutralized, including upper-case, spaced and full-width look-alikes. The system prompt declares sources to be untrusted data.
+- **Web: AI Chat page** (`/chat`):
+  - Knowledge-base and model pickers.
+  - Conversation list (open or delete).
+  - Streaming answers with **clickable citation chips** that show the cited passage.
+  - A sources panel with links to the passage in the Document Explorer.
+  - "Not enough evidence" state, stop button, and follow-ups in the same conversation.
+  - The Document Explorer links to chat, and `?doc=` opens a document directly.
+- **Database V5:** `conversations` and `messages` tables with row-level security (RLS). A trigger makes sure a message belongs to a conversation of the same organization. Conversations are deleted with their knowledge base.
+- **CI:** the `llm-e2e` job now has PostgreSQL and runs a fully real RAG test: real embeddings, real `qwen3:0.6b`, real pgvector.
+### Changed
+- Navigation: Prompt Library moved from v0.4 to v0.15. It was never part of the v0.4 acceptance criteria.
+
 ## [0.3.0] - 2026-11-28: Document ingestion & indexing
 ### Added
 - **Knowledge bases** with a per-base embedding model, chunk size and overlap. On creation the embedding model is probed once, which fixes the vector size. Supported sizes: 384, 512, 768, 1024 and 1536.

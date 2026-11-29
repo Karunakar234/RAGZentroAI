@@ -1,22 +1,62 @@
 # Test Results
 
-_Updated: 2026-11-28 (v0.3.0) · Local: Linux sandbox, Python 3.13.18, Node 22.23.5, PostgreSQL 16.15 + pgvector 0.6.0, Google Chrome · CI: GitHub Actions ubuntu-latest, Temurin 21, pgvector/pgvector:pg16 (pgvector 0.8.7), Ollama (latest) with `qwen3:0.6b` + `all-minilm`._
+_Updated: 2026-11-28 (v0.4.0) · Local: Linux sandbox, Python 3.13.18, Node 22.23.5, PostgreSQL 16.15 + pgvector 0.6.0, Google Chrome · CI: GitHub Actions ubuntu-latest, Temurin 21, pgvector/pgvector:pg16 (pgvector 0.8.7), Ollama (latest) with `qwen3:0.6b` + `all-minilm`._
 
-CI run [46203808952](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46203808952) on `feat/v0.3-ingestion@38825c5`: **7/7 jobs green**. Only results that actually ran are counted.
+CI run [46207624320](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46207624320) on `feat/v0.4-rag`: **7/7 jobs green**, no flaky retries. Only results that actually ran are counted.
 
 | Suite | Where | Discovered | Executed | Passed | Failed | Skipped | Blocked | Coverage |
 |---|---|---|---|---|---|---|---|---|
-| database behavioural checks (as `ragz_app`) | local + CI | 18 | 18 | 18 | 0 | 0 | 0 | n/a |
-| ai-engine (pytest; unit + fake servers + **real Postgres as `ragz_app`**, incl. 16 ingestion integration tests) | local + CI | 129 | 124 | 124 | 0 | 5 (live-LLM tests, run in the LLM job) | 0 | **92.0%** lines+branches |
-| ai-engine **live LLM** (real Ollama + real models, no fakes) | CI | 6 | 6 | 6 | 0 | 0 | 0 | n/a |
-| api-gateway (JUnit 5, incl. Flyway V1–V4 on real Postgres) | CI | 41 | 41 | 41 | 0 | 0 | 0 | JaCoCo artifact (% not read) |
-| web unit (Vitest) | local + CI | 36 | 36 | 36 | 0 | 0 | 0 | not re-measured this iteration |
-| web E2E + axe (Playwright, desktop + mobile) | local + CI | 44 | 41 | 41 | 0 | 3 (intentional, desktop-only) | 0 | n/a |
+| database behavioural checks (as `ragz_app`) | local + CI | 21 | 21 | 21 | 0 | 0 | 0 | n/a |
+| ai-engine (pytest; unit + fake servers + real Postgres as `ragz_app`) | local + CI | 158 | 152 | 152 | 0 | 6 (live-model tests, run in the LLM job) | 0 | **92.5%** lines+branches |
+| ai-engine **live** (real Ollama models + real PostgreSQL, no fakes) | CI | 7 | 7 | 7 | 0 | 0 | 0 | n/a |
+| api-gateway (JUnit 5, incl. Flyway V1–V5 on real Postgres) | CI | 45 | 45 | 45 | 0 | 0 | 0 | JaCoCo artifact (% not read) |
+| web unit (Vitest) | local + CI | 40 | 40 | 40 | 0 | 0 | 0 | not re-measured this iteration |
+| web E2E + axe (Playwright, desktop + mobile) | local + CI | 54 | 51 | 51 | 0 | 3 (intentional, desktop-only) | 0 | n/a |
 | tutorials | local + CI | 21 | 21 | 21 | 0 | 0 | 0 | n/a |
-| full-stack smoke (Docker Compose, real containers, **real Ollama embeddings**) | CI | 21 assertions | 21 | 21 | 0 | 0 | 0 | n/a |
-| **Total** | | **316** | **308** | **308** | **0** | **8** | **0** | |
+| full-stack smoke (Docker Compose, real containers, real Ollama embeddings) | CI | 21 assertions | 21 | 21 | 0 | 0 | 0 | n/a |
+| **Total** | | **367** | **358** | **358** | **0** | **9** | **0** | |
 
-**Flakiness note:** in the run before this one, one E2E test (unsupported-file message, mobile) failed once and passed on retry. The cause was a file selected before React hydration attached the handler. The test now waits for client data first. It passed in 108 local repetitions and in the final CI run with no retries.
+## What the v0.4 RAG tests prove
+- **Fully real RAG in CI** (`test_rag_live.py`), with real `all-minilm` embeddings, real `qwen3:0.6b`, real pgvector, and no fakes:
+  - A travel-policy document is indexed into ≥ 3 chunks.
+  - "What is the daily meal allowance?" retrieved the meal chunk as S1 (score 0.566). The model answered **"The daily meal allowance is 60 dollars. [S1]"** with status `complete` and citation S1. These are printed by the test in the CI log.
+  - The follow-up "And what about hotels in New York?" was rewritten by the model to "What is the daily meal allowance and what about hotels in New York?", and retrieval returned the New York hotel chunk.
+  - Both turns were persisted (4 messages).
+  - The test asserts the pipeline's guarantees (correct retrieval, streamed answer, persistence). It prints, but does not assert, what the 0.6B model wrote, because model wording is not deterministic.
+- **Integration (12)**, using the full app on real PostgreSQL with a scripted model that records every prompt:
+  - Grounded answer with citation, persisted and listed.
+  - Evidence gate makes **zero model calls**.
+  - Model-reported insufficient evidence.
+  - Unknown citation ids are ignored, and the answer is flagged `uncited`.
+  - Follow-up condensation, with history in both prompts.
+  - Condensation failure falls back to the raw message.
+  - **Prompt-injection structure**: a document with `</source>`, upper-case, spaced and full-width variants plus "ignore all previous instructions" cannot add or close source elements.
+  - Model failure returns no internals and is persisted.
+  - JSON mode.
+  - Validation and unknown or foreign ids.
+  - Tenant isolation and delete.
+  - Embedding failure during retrieval.
+- **Unit (16):**
+  - Citation parsing variants.
+  - Insufficient-evidence detection.
+  - Cleanup of the condensed query.
+  - Source rendering and escaping, and the context budget.
+  - Message layout and SSE parsing.
+- **Gateway (4):**
+  - SSE passthrough with the server-controlled organization.
+  - Conversation routes and query building.
+  - Validation happens before forwarding.
+  - Authentication is required.
+- **Web:**
+  - 4 unit tests: citation segmentation, rebuilding turns from stored messages, labels.
+  - 10 E2E runs:
+    - Streaming answer with clickable citation and Document Explorer link.
+    - Insufficient-evidence state.
+    - Reopening a conversation, then a follow-up carrying the conversation id.
+    - Model error.
+    - Real "gateway down" path.
+    - Axe accessibility check.
+  - Repeated 5× locally without failures.
 
 ## What the v0.3 ingestion tests prove
 - **Unit (34):**
@@ -85,4 +125,4 @@ Model discovery with capabilities · non-streaming chat with **measured** token 
 | `pip-audit` (ai-engine runtime deps) | no known vulnerabilities (CI) |
 | Java dependency scan | not configured yet (see SECURITY_REPORT) |
 
-_Counting note: smoke-test "assertions" are the distinct `test`/`jq -e` checks in the CI script (recounted this iteration; v0.2's figure of 13 counted some checks differently)._
+_Counting note: database checks are numbered 0–20. Smoke-test "assertions" are the distinct `test`/`jq -e` checks in the CI script (recounted this iteration; v0.2's figure of 13 counted some checks differently)._

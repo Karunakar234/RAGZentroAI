@@ -1,6 +1,18 @@
 # Performance Report
 
-_Version 0.3.0 · 2026-11-28 · Sandbox: Linux x86_64, 16 vCPU, 7 GB RAM. Loopback, single client, sequential requests; no load testing yet._
+_Version 0.4.0 · 2026-11-28 · Sandbox: Linux x86_64, 16 vCPU, 7 GB RAM. Loopback, single client, sequential requests; no load testing yet._
+
+## v0.4 measurements (RAG chat)
+| Measurement | Method | Result |
+|---|---|---|
+| **Platform overhead per chat turn**, first turn (create conversation, store 2 messages, embed query, pgvector top-5, build prompt, stream answer, parse citations) | 40 turns through the full app against an instant fake model and fake embeddings, real PostgreSQL as `ragz_app`, local | p50 **18.2 ms**, p95 24.5 ms |
+| Follow-up turn (adds a condensation model call and a history read) | same | p50 **15.1 ms**, p95 18.8 ms |
+| Evidence-gate turn (no model call) | same | p50 **13.7 ms**, p95 16.5 ms |
+| Real end-to-end in CI (CPU runner, `all-minilm` + `qwen3:0.6b`): ingest 1 doc, 2 chat turns incl. condensation | pytest wall time for the module, alongside the 6 v0.2 live tests | 9.2 s for all 7 live tests |
+
+**Interpretation:** the platform adds about 15–25 ms per turn on top of model time. A follow-up costs one extra model call (condensation), which on real hardware is the dominant extra cost (≈ one short generation). The first-turn figure is the higher one because it creates the conversation row.
+
+**Not measured yet:** time-to-first-token with real models on representative hardware; behaviour with many concurrent chats; retrieval latency at 100k+ chunks (v0.5 load test).
 
 ## v0.3 measurements (ingestion)
 | Measurement | Method | Result |

@@ -37,6 +37,7 @@ RAGZentro AI ("One Platform. Unlimited AI Intelligence.") is an open-source, loc
 ## Workflow
 - Develop on `feat/<milestone>` branches; CI runs on `main`, `feat/**` and `fix/**`. Merge to `main` only when CI is fully green.
 - Live-LLM tests (`-m ollama`) run in CI's `llm-e2e` job with real models; locally they skip unless `RAGZ_TEST_OLLAMA_URL` is set. The Docker job runs Ollama too and tests ingestion end to end.
+- RAG prompts: retrieved text only ever enters a prompt through `rag/prompt.py` (`render_sources`), which neutralizes source tags. RAG chat has no tools; never add side effects to it without code-enforced approvals.
 - Ingestion integration tests drive the worker with `run_once` (`ingestion_workers=0`); the job queue is global, so fixtures drain it first.
 - Next.js: client hooks that read URL data (`usePathname`, `useParams`) must sit inside `<Suspense>` on dynamic routes (Cache Components).
 

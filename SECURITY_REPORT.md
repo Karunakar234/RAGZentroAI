@@ -1,6 +1,18 @@
 # Security Report
 
-_Version 0.3.0 · 2026-11-28_
+_Version 0.4.0 · 2026-11-28_
+
+## v0.4 review (conversational RAG)
+| Threat | Control | Evidence |
+|---|---|---|
+| Prompt injection from document text ("ignore previous instructions…") | Delimited `<source>` data with tag neutralization (case, spacing, NFKC full-width variants), escaped attributes, explicit system rules. **No tools or side effects in RAG chat**, so a successful injection can only distort the answer it appears in (ADR-018) | integration test with a crafted document asserts the injected text stays inside the data and cannot add or close source elements |
+| Answers that look sourced but aren't | Citation ids checked against the retrieved set; unknown ids ignored; no valid citation → `uncited` flag; evidence gate avoids calling the model at all on irrelevant questions | unit + integration |
+| Cross-tenant conversation access or continuation | RLS on conversations/messages; same-organization trigger on messages; continuing a conversation requires it to belong to the org **and** the knowledge base | `checks.sql` 18–19 + integration (404 everywhere) |
+| Leaking provider internals in chat errors | v0.2 error mapping reused; tests assert upstream error bodies never appear | integration |
+| XSS through model output or citation excerpts | Rendered as React text; citation markers parsed into buttons, never `dangerouslySetInnerHTML` | code review + E2E |
+| Resource abuse | Message ≤ 8,000 chars, k ≤ 20, max_tokens ≤ 8,192, history capped (3 exchanges × 4,000 chars), context ≤ 12,000 chars; gateway JSON body ≤ 1 MiB | validation tests |
+
+**What is not claimed:** that the model itself resists injection. The test proves the structure the model sees. Small models (like the 0.6B model in CI) can still be talked into odd answers, and that is why permissions are never delegated to the model.
 
 ## v0.3 review (document ingestion)
 Uploaded documents are untrusted input. They are parsed by libraries, stored on disk and later fed to LLMs. The threat model and controls for v0.3:
@@ -53,7 +65,8 @@ Uploaded documents are untrusted input. They are parsed by libraries, stored on 
 | A single bootstrap API key means a single tenant; no per-user identity, RBAC or key-rotation API | High (multi-user deployments) | OIDC + RBAC + scoped API keys (v0.18). Until then, deploy single-tenant and keep the key secret |
 | No rate limiting or spending limits on model calls | Medium | v0.18 (rate limits per key/org) and budget limits using `model_usage` |
 | DNS rebinding window between URL validation and connection | Medium | Pin validated IPs per request (custom transport), v0.18 |
-| Prompt-injection defences, PII redaction and tool-permission guardrails not built yet. v0.3 stores untrusted document text that v0.4 will pass to LLMs | **High from v0.4** | v0.4 must ship with retrieved text delimited as data, injection test cases and "insufficient evidence" behaviour (acceptance criterion 6) |
+| Prompt injection can still distort a single answer (no model is fully robust); impact limited because RAG chat has no tools. PII redaction not built | Medium | Injection evaluation set (v0.17), output guardrails and PII redaction (`packages/guardrails`, v0.8 with tools) |
+| No rate or spending limits on chat (each turn may make 2–3 model calls) | Medium | v0.18 |
 | Uploads are not malware-scanned (they are never executed or served back, only parsed) | Low | Optional ClamAV hook (v0.18) |
 | No per-organization storage quota or upload rate limit | Medium | v0.18 |
 | PDF parsing relies on `pypdf` (pure Python); a crafted PDF could still be slow within the 120 s timeout | Low | Timeout + page/char limits today; process isolation for parsers (v0.10) |
