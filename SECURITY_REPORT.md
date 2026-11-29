@@ -1,6 +1,17 @@
 # Security Report
 
-_Version 0.5.0 · 2026-11-28_
+_Version 0.6.0 · 2026-11-28_
+
+## v0.6 review (query routing)
+| Threat | Control | Evidence |
+|---|---|---|
+| Cross-tenant retrieval via `knowledge_base_ids` | Each extra knowledge base is loaded under the caller's organization (RLS); an unknown or foreign id → 404 before any search | integration (another organization's knowledge base → 404) |
+| Resource amplification (one message → many searches and model calls) | Bounds: ≤ 4 extra knowledge bases, ≤ 4 sub-questions, ≤ 3 rephrasings, ≤ 24 searches per turn, ≤ 1 planner call, planner `max_tokens` 400 | unit (parser bounds) + code |
+| Planner output as an attack surface (a model emitting huge or odd queries) | Validated JSON, strings 3–300 chars, de-duplicated; queries are only ever bind parameters; any failure → rules | unit + integration |
+| Prompt injection through retrieved text | Unchanged from v0.4: every source still goes through `render_sources`; extra knowledge-base names are escaped attributes | unit |
+| Information leakage through the plan | The plan contains only the user's own question, derived queries and settings: no document text | code review |
+
+Remaining: rate and spending limits (each complex turn can make several model calls) are still planned for v0.18.
 
 ## v0.5 review (hybrid retrieval)
 | Threat / finding | Control or status | Evidence |

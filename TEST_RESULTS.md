@@ -1,20 +1,40 @@
 # Test Results
 
-_Updated: 2026-11-28 (v0.5.0) · Local: Linux sandbox, Python 3.13.18, Node 22.23.5, PostgreSQL 16.15 + pgvector 0.6.0, Google Chrome · CI: GitHub Actions ubuntu-latest, Temurin 21, pgvector/pgvector:pg16 (pgvector 0.8.7), Ollama (latest) with `qwen3:0.6b` + `all-minilm`._
+_Updated: 2026-11-28 (v0.6.0) · Local: Linux sandbox, Python 3.13.18, Node 22.23.5, PostgreSQL 16.15 + pgvector 0.6.0, Google Chrome · CI: GitHub Actions ubuntu-latest, Temurin 21, pgvector/pgvector:pg16 (pgvector 0.8.7), Ollama (latest) with `qwen3:0.6b` + `all-minilm`._
 
-CI runs [46215117585](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46215117585) and [46216224596](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46216224596) (after the PERF-001 fix) on `feat/v0.5-hybrid`: **7/7 jobs green** in both, no flaky retries. Counts below are from the second run, and are identical in both. Only results that actually ran are counted.
+CI run [46221590152](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46221590152) on `feat/v0.6-routing`: **7/7 jobs green**, no flaky retries. Only results that actually ran are counted.
 
 | Suite | Where | Discovered | Executed | Passed | Failed | Skipped | Blocked | Coverage |
 |---|---|---|---|---|---|---|---|---|
 | database behavioural checks (as `ragz_app`) | local + CI | 22 | 22 | 22 | 0 | 0 | 0 | n/a |
-| ai-engine (pytest; unit + fake servers + real Postgres as `ragz_app`) | local + CI | 184 | 177 | 177 | 0 | 7 (live-model tests, run in the LLM job) | 0 | **93.0%** lines+branches |
-| ai-engine **live** (real Ollama + real PostgreSQL, incl. the retrieval evaluation) | CI | 8 | 8 | 8 | 0 | 0 | 0 | n/a |
-| api-gateway (JUnit 5, incl. Flyway V1–V6 on real Postgres) | CI | 45 | 45 | 45 | 0 | 0 | 0 | JaCoCo artifact (% not read) |
-| web unit (Vitest) | local + CI | 42 | 42 | 42 | 0 | 0 | 0 | not re-measured this iteration |
-| web E2E + axe (Playwright, desktop + mobile) | local + CI | 60 | 57 | 57 | 0 | 3 (intentional, desktop-only) | 0 | n/a |
+| ai-engine (pytest; unit + fake servers + real Postgres as `ragz_app`) | local + CI | 213 | 206 | 206 | 0 | 7 (live-model tests, run in the LLM job) | 0 | **93.5%** lines+branches |
+| ai-engine **live** (real Ollama + real PostgreSQL, incl. retrieval and routing evaluation) | CI | 8 | 8 | 8 | 0 | 0 | 0 | n/a |
+| api-gateway (JUnit 5, incl. Flyway V1–V7 on real Postgres) | CI | 45 | 45 | 45 | 0 | 0 | 0 | JaCoCo artifact (% not read) |
+| web unit (Vitest) | local + CI | 44 | 44 | 44 | 0 | 0 | 0 | not re-measured this iteration |
+| web E2E + axe (Playwright, desktop + mobile) | local + CI | 62 | 59 | 59 | 0 | 3 (intentional, desktop-only) | 0 | n/a |
 | tutorials | local + CI | 21 | 21 | 21 | 0 | 0 | 0 | n/a |
 | full-stack smoke (Docker Compose, real containers, real Ollama embeddings) | CI | 21 assertions | 21 | 21 | 0 | 0 | 0 | n/a |
-| **Total** | | **403** | **393** | **393** | **0** | **10** | **0** | |
+| **Total** | | **436** | **426** | **426** | **0** | **10** | **0** | |
+
+## What the v0.6 routing tests prove
+- **Unit (19):**
+  - 12 intent cases; identifiers, parts and entities.
+  - Rule-based sub-questions.
+  - Planner output bounds (deduplication, max 4 sub-questions and 3 rephrasings, the question itself excluded).
+  - History budget (zero budget, orphan answers, truncation) and context budget.
+  - Sub-questions listed in the prompt.
+  - Multi-list fusion.
+- **Integration (10)**, real PostgreSQL with a scripted model:
+  - Greeting: no model call and no retrieval, plan stored.
+  - Identifiers: keyword weighting with no model call.
+  - Model decomposition: evidence for both parts, parts listed in the prompt.
+  - Unusable planner output → rules; planner HTTP 500 → rules, turn completes.
+  - `expand` finds evidence that only a rephrasing matches, where `off` returns insufficient evidence.
+  - `off` behaves exactly like v0.5.
+  - Multi-knowledge-base chat with labelled citations; foreign or unknown knowledge base → 404.
+  - Token budgets; routed search preview.
+- **Live (CI):** routing off/auto/expand compared on real embeddings with a real planner. The table is in IMPLEMENTATION_STATUS: no gain on this small set, and the fallbacks worked.
+- **Web:** 2 unit tests (plan description, labels from several knowledge bases) and 2 E2E runs (plan panel, routing mode, extra knowledge bases, axe), repeated 3× locally.
 
 ## What the v0.5 retrieval tests prove
 - **Live evaluation (CI):** with real `all-minilm` embeddings on the labelled set (5 documents, 19 chunks, 20 questions), Recall@1/3/5 and MRR were measured for every strategy. The table is in IMPLEMENTATION_STATUS. The test asserts only loose floors (R@5 ≥ 0.5); the printed numbers are the result.

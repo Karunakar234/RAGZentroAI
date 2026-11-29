@@ -59,7 +59,9 @@ browser ──raw bytes──▶ web BFF ──▶ gateway (Content-Length ≤ 5
 ## Conversational RAG (v0.4)
 ```
 POST /knowledge-bases/{id}/chat ─▶ store user message
-  ├─ follow-up? condense with the chat model (history: 3 exchanges) ─▶ standalone query
+  ├─ follow-up? condense with the chat model (history within a token budget) ─▶ standalone query
+  ├─ plan (v0.6): rules ─▶ chitchat? fixed reply │ identifiers? keyword-weighted │ multi-part/comparison?
+  │    model decomposes (rules fall back) │ expand? + rephrasings ─▶ queries × knowledge bases
   ├─ retrieve (v0.5): vector ∥ keyword ─▶ rank fusion ─▶ optional rerank ─▶ keep evidence
   │    (semantic score ≥ min_score OR ≥ 50% of query terms); filters applied in SQL
   ├─ none left? ─▶ "insufficient evidence" (no model call)              [evidence gate]

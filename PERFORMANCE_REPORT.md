@@ -1,6 +1,20 @@
 # Performance Report
 
-_Version 0.5.0 · 2026-11-28 · Sandbox: Linux x86_64, 16 vCPU, 7 GB RAM. Loopback, single client, sequential requests; no load testing yet._
+_Version 0.6.0 · 2026-11-28 · Sandbox: Linux x86_64, 16 vCPU, 7 GB RAM. Loopback, single client, sequential requests; no load testing yet._
+
+## v0.6 measurements (routing overhead)
+Local, full app on real PostgreSQL, instant fake models (so this is **platform overhead only**, without model time). 27 measured turns each, as p50 / p95:
+
+| Turn | routing off | routing auto | routing expand |
+|---|---|---|---|
+| Simple question | 18.6 / 23.3 ms | 20.7 / 25.0 ms (rules only, no model call) | |
+| Two-part question (2 sub-questions, 1 rephrasing in expand) | 22.3 / 47.1 ms | 28.7 / 45.4 ms (planner call + 3 searches) | 26.0 / 36.2 ms (4 searches) |
+
+**Interpretation:**
+- Rules cost about 2 ms.
+- Decomposition adds about 6 ms of platform work plus **one model call** (the planner). With real models that call dominates: roughly one short generation.
+- Searches for sub-questions and rephrasings run concurrently, so 3–4 searches cost far less than 3–4× one search.
+- Live CI: the 8 live tests took 104 s on a CPU runner, including the routing evaluation (28 questions × 3 modes, with real planner calls).
 
 ## v0.5 measurements (retrieval at scale)
 **Setup:** local PostgreSQL 16 with pgvector 0.6.0. Two tenants, each with one knowledge base of **25,000 chunks** (50,000 in total): 120 words per chunk and random 384-dimension vectors. Queries go through the real `RetrievalStore` as `ragz_app` (RLS on), top 20, 55 measured queries each after 5 warm-ups.

@@ -125,3 +125,18 @@ Next.js 16.4.6 · React 19.3 · Tailwind 4.3 · TanStack Query 5.108 · Spring B
 - No reranker dependency is bundled. A cross-encoder runtime such as sentence-transformers or ONNX would add a large dependency, and the CI measurement shows no benefit on the current evaluation set.
 **Consequences:**
 - Quality depends on the configured model. Measured in CI, a 0.6B chat-model judge made ranking **worse** (MRR 0.842 and 0.900 in two CI runs, against 1.000 for hybrid), with unparseable output on 3 and 1 of 20 queries. The UI therefore leaves reranking off by default, and the docs recommend a real cross-encoder or a capable chat model.
+
+## ADR-021: Rules-first query routing that can only add retrieval (accepted, v0.6)
+**Decision:**
+- Cheap regular-expression analysis runs on every question.
+- A model is consulted only for questions the rules mark as complex (multi-part or comparison), or when the caller asks for `expand`.
+- Model plans are untrusted output: parsed from JSON, de-duplicated and bounded (4 sub-questions, 3 rephrasings, 24 searches per turn), and replaced by the rule-based plan if unusable.
+- The original question is always searched first.
+- Greetings are answered without retrieval or a model call.
+**Consequences:**
+- Simple questions cost nothing extra: about 2 ms measured locally, with no model call.
+- Complex questions cost one short model call.
+- Measured on the current evaluation set, routing produced **no gain**: all three modes found every part of all 8 multi-evidence questions. With 19 chunks and 7 passages kept, the set is too small to separate them.
+- `expand` slightly lowered single-question ranking (MRR 0.975 against 1.000).
+- `auto` stays the chat default for its cost profile and the visible plan. `expand` remains opt-in.
+- Tuning needs a larger corpus with distractors (v0.17).

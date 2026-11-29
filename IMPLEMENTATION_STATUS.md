@@ -1,6 +1,6 @@
 # Implementation Status
 
-_Last updated: 2026-11-28 · Current version: **0.5.0** · Previous: 0.4.0_
+_Last updated: 2026-11-28 · Current version: **0.6.0** · Previous: 0.5.0_
 
 Legend: ✅ verified by tests that actually ran (locally or in CI) · 🟡 implemented, verification pending · ⬜ not started
 
@@ -146,16 +146,61 @@ Monorepo, Next.js / Spring Boot / FastAPI services, PostgreSQL + pgvector, RLS t
 | Parent/child chunk retrieval, contextual compression | v0.6–v0.7 |
 | HNSW iterative scans for filtered vector search (pgvector ≥ 0.8; today `ef_search` is widened when filters are set) | v0.19 |
 
-## Overall progress
-5 of 20 releases verified complete (v0.1–v0.5). Counted by releases, not by estimated effort.
+## v0.6: Intelligent query routing (✅ complete, verified 2026-11-28)
+| Area | Item | Status | Evidence |
+|---|---|---|---|
+| Query analysis | Rules: chitchat / lookup / multi-part / comparison, identifiers, sub-question splitting, comparison entities | ✅ | 12 intent cases + identifier/part/entity unit tests |
+| Rewriting & decomposition | Model planner (JSON, validated, bounded, de-duplicated) with rule fallback; `expand` adds rephrasings | ✅ | unit (parser bounds) + integration (model decomposition, unusable output, HTTP 500 from the planner, rewrite-only evidence found) + **live with `qwen3:0.6b`** |
+| Multi-query retrieval | All queries × knowledge bases run concurrently (≤ 24), fused by RRF; best evidence kept per chunk | ✅ | unit (`fuse_lists`) + integration |
+| Strategy auto-selection | Identifiers → keyword-weighted hybrid (unless the request fixes a strategy), with the reason shown | ✅ | integration (no model call) |
+| Multi-knowledge-base chat | Up to 4 extra knowledge bases (same organization only), sources and citations name their knowledge base | ✅ | integration (other-organization knowledge base → 404) + E2E |
+| Token budgets | History and context budgets; context trimmed together with citations | ✅ | unit + integration (budget 0 → no history; prompt sources = event sources) |
+| Graceful degradation | Planner errors, garbage output or no planner model → rules; chitchat → fixed reply | ✅ | integration |
+| Plan visibility | `retrieval.plan` in SSE, stored per message (V7), search preview, web plan panel | ✅ | `checks.sql` + integration + E2E |
+| Evaluation | 8 multi-evidence questions; routing off/auto/expand measured on real embeddings in CI | ✅ measured · ⚠️ no measurable gain on this small set | CI run 46221590152 |
 
-## Next milestone: v0.6 Intelligent query routing
+**Measured (CI, real `all-minilm`, planner `qwen3:0.6b`, hybrid retrieval, 19 chunks):**
+
+| Routing | Single-question MRR (20) | Multi-evidence coverage@7 (8) | All parts found |
+|---|---|---|---|
+| off | 1.000 | 1.000 | 8/8 |
+| auto | 1.000 | 1.000 | 8/8 (every multi-part plan came from the model) |
+| expand | 0.975 | 1.000 | 8/8 (some plans fell back to rules: the model output was unusable) |
+
+**What this shows:**
+- At 19 chunks with 7 passages kept, plain hybrid already finds every part, so routing cannot show a gain here.
+- `expand` cost a little ranking quality.
+- These numbers do **not** show that routing helps. They show that it doesn't break retrieval and that the fallbacks work with a real small model.
+- A larger corpus with distractors is the prerequisite for tuning (v0.17).
+
+**v0.6 acceptance criteria:**
+1. ✅ Questions are classified by cheap rules, with a model only for complex ones, as the plan's stated policy says.
+2. ✅
+3. ✅
+4. ✅
+5. ✅
+6. ✅
+7. ✅ Measured; no gain on this set, as reported above.
+8. ✅
+
+### Not in v0.6 (tracked, not claimed)
+| Item | Planned |
+|---|---|
+| A corpus large enough to show (or refute) routing gains; per-intent tuning | v0.17 |
+| "Out of scope" intent before retrieval (today the evidence gate handles it after retrieval) | v0.7 |
+| Model-context-aware budgets (derive budgets from each model's context length) | v0.7 |
+| HyDE (hypothetical answer embeddings) and step-back prompting | v0.7 |
+
+## Overall progress
+6 of 20 releases verified complete (v0.1–v0.6). Counted by releases, not by estimated effort.
+
+## Next milestone: v0.7 Corrective & adaptive RAG
 Acceptance criteria:
-1. Query analysis classifies each question (greeting/small talk, factual lookup, multi-part, comparison, out-of-scope) with a chat model plus cheap rules first; the class is returned and logged.
-2. Query rewriting and multi-query expansion (n paraphrases) with fused retrieval across them; decomposition of multi-part questions into sub-queries whose evidence is merged.
-3. Automatic strategy selection (e.g. exact identifiers → keyword-heavy; vague questions → multi-query) with the choice and reason visible in the response.
-4. Chat across several knowledge bases at once, with per-knowledge-base citations.
-5. Token-budget-aware history and context (replacing the fixed 3 exchanges / 12,000 characters).
-6. Every routing step degrades gracefully (falls back to plain hybrid) and is covered by tests with a scripted model plus a live CI test.
-7. The labelled set grows with multi-part and comparison questions; routing is measured against plain hybrid.
-8. Web: the chat shows the plan (rewrites, sub-questions, chosen strategy) in an expandable panel.
+1. Relevance grading of retrieved passages (cheap scores first, model grader for borderline cases) before generation; irrelevant passages are dropped with the reason recorded.
+2. Bounded corrective retries: when grading finds too little evidence, the system rewrites the query (or switches strategy) and retrieves again, at most N times, with every attempt visible in the plan.
+3. Sufficiency check: per sub-question, decide whether the evidence answers it; answer the covered parts and name the uncovered ones.
+4. Answer verification: after generation, check that cited sources support their sentences (faithfulness); flag or regenerate unsupported answers within a budget.
+5. Optional web fallback through a configured search connector, **off by default**, clearly labelled as web sources, never mixed silently with documents.
+6. Adaptive depth: simple questions take the fast path; corrective steps only when needed; latency and model calls per turn reported.
+7. A larger evaluation corpus with distractors so corrective steps can be measured (baseline vs corrective: answer correctness on a labelled set with real models in CI).
+8. Web: the plan panel shows grading, retries and verification outcomes.

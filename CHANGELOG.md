@@ -2,6 +2,27 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: SemVer (0.x = pre-release).
 
+## [0.6.0] - 2026-11-28: Intelligent query routing
+### Added
+- **Query analysis (rules first, no model call):** each question is classified as chitchat (greetings, thanks), lookup, multi-part or comparison. Rules also spot identifiers (error codes, SKUs, versions, ticket numbers, quoted phrases).
+- **Planner** (`routing`: `off` | `auto` | `expand`; chat default `auto`):
+  - **Greetings** get a fixed reply, with no retrieval and no model call.
+  - **Identifiers** switch retrieval to keyword-weighted hybrid (keyword weight 2), stated in the plan's reason.
+  - **Multi-part and comparison questions** are split into 2–4 sub-questions by the chat model. Its JSON output is validated and bounded; when it can't be used, the rules split the question instead. Evidence is fused across sub-questions, and the answer prompt lists the parts and asks the model to say which parts the documents don't cover.
+  - **`expand`** also searches up to 3 model-written rephrasings (multi-query retrieval).
+  - All searches run concurrently, at most 24 per turn, and are fused by reciprocal rank fusion.
+  - Routing can only add retrieval: any planner failure falls back, and a turn never fails because of routing.
+- **Chat across several knowledge bases:** `knowledge_base_ids` adds up to 4 more knowledge bases, from the same organization only. Each source and citation names its knowledge base.
+- **Token budgets:** `history_budget_tokens` (default 1,500) and `context_budget_tokens` (default 3,000) replace the fixed limit of 3 exchanges and 12,000 characters. History keeps whole recent messages and never starts with an orphan answer. Sources are trimmed together with the citation list, so the model sees exactly the sources the client is shown.
+- **The plan is visible:** the `retrieval` event carries intent, mode, queries, sub-questions, strategy, reason and source. It is stored on each assistant message (V7 `messages.plan`).
+- **Search API:** `routing` + `planner_model` preview the plan without generating an answer.
+- **Evaluation:** 8 multi-evidence questions were added, and the live CI job compares routing off / auto / expand.
+- **Web:**
+  - Chat shows an expandable plan ("Multi-part question · split into 2 sub-questions · planned by the model" and the searches run).
+  - Routing mode picker.
+  - "Also search" knowledge-base checkboxes.
+  - Citations show which knowledge base they come from.
+
 ## [0.5.0] - 2026-11-28: Hybrid retrieval & reranking
 ### Added
 - **Four retrieval strategies**, settable per knowledge base and per request (search and chat):
