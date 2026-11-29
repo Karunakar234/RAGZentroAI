@@ -8,7 +8,7 @@ CI run [46288008463](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46
 - 46286835104: the Neo4j test helper passed keyword arguments through the test portal (test bug).
 - 46287592724: an unused import failed the lint step.
 
-Counts are from the green run. Only results that actually ran are counted.
+Counts are from that green run; the docs commit after it ran green again (run 46288996119, 7/7). Only results that actually ran are counted.
 
 | Suite | Where | Discovered | Executed | Passed | Failed | Skipped | Blocked | Coverage |
 |---|---|---|---|---|---|---|---|---|

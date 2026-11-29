@@ -9,7 +9,7 @@ _Version 0.9.0 · 2026-11-29 · Sandbox: Linux x86_64, 16 vCPU, 7 GB RAM. Loopba
 | Building 5 topic summaries (instant fake model) | 48 ms of platform time; real cost is one model call per community |
 | Extraction during indexing (CI, `qwen3:0.6b` on CPU) | not measured separately yet; it is one model call per passage (the whole live job, 11 tests including this benchmark, took 6 min 6 s) |
 
-**Retrieval quality (CI, real `all-minilm` embeddings), second-hop document in the top 5 for 12 two-hop questions:** hybrid **0/12**, graph with `qwen3:0.6b`-extracted facts **6/12**, graph with gold facts **12/12**. Extraction quality, not the walk, is the limit with a 0.6B model.
+**Retrieval quality (CI, real `all-minilm` embeddings), second-hop document in the top 5 for 12 two-hop questions:** hybrid **0/12**, graph with `qwen3:0.6b`-extracted facts **6/12 and 4/12** (two runs), graph with gold facts **12/12**. Extraction quality, not the walk, is the limit with a 0.6B model.
 
 ## v0.8 measurements (agent runs)
 | Measurement | Result |

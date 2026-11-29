@@ -285,13 +285,13 @@ Monorepo, Next.js / Spring Boot / FastAPI services, PostgreSQL + pgvector, RLS t
 | Gateway | `/api/v1/knowledge-bases/{id}/graph[...]` routes | ✅ | `GraphProxyTest` (3) |
 | Web | Graph Explorer (search, diagram, relations with sources, mentions, topic summaries), graph setting and strategy, document graph status, graph facts and topic sources in chat | ✅ | 3 unit + 5 E2E × 2 projects + axe |
 
-**Measured: second-hop document in the top 5 (CI run 46288008463, real `all-minilm` embeddings, 12 two-hop questions whose answer document never names the project):**
+**Measured: second-hop document in the top 5 (CI runs 46288008463 and 46288996119, real `all-minilm` embeddings, 12 two-hop questions whose answer document never names the project):**
 
 | Retrieval | Found |
 |---|---|
-| hybrid (v0.5) | **0/12** |
-| graph, facts extracted by `qwen3:0.6b` | **6/12** (2/12 before entities were merged by name) |
-| graph, gold facts (extraction upper bound) | **12/12** |
+| hybrid (v0.5) | **0/12** in both runs |
+| graph, facts extracted by `qwen3:0.6b` | **6/12** and **4/12** (extraction is not deterministic; 2/12 in two runs before entities were merged by name) |
+| graph, gold facts (extraction upper bound) | **12/12** in both runs |
 
 **What this shows:**
 - The graph walk solves this kind of question when the facts are right: hybrid cannot find a document that shares no distinctive words with the question.
