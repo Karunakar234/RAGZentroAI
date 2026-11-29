@@ -291,7 +291,7 @@ class RagService:
             chunk_index=0,
             page=None,
             headings=[],
-            content=answer.rendered(),
+            content=f"Rows returned for the question: {plan.queries[0]}\n{answer.rendered()}",
             score=1.0,
             kind="data",
             grade="rows returned by a SQL query over your tables",

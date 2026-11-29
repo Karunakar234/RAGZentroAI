@@ -247,6 +247,9 @@ def render_result(result: QueryResult, max_rows: int = 50, max_cell: int = 200) 
         "| " + " | ".join("---" for _ in result.columns) + " |",
     ]
     lines += ["| " + " | ".join(cell(v) for v in row) + " |" for row in result.rows[:max_rows]]
+    if len(result.rows) == 1 and len(result.columns) <= 8:
+        # a single row also as "column = value" lines: small models read these more reliably than a table
+        lines += [f"{cell(c)} = {cell(v)}" for c, v in zip(result.columns, result.rows[0], strict=False)]
     shown = min(len(result.rows), max_rows)
     if result.truncated or len(result.rows) > max_rows:
         lines.append(f"(first {shown} rows shown; the result has more)")

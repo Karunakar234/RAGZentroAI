@@ -195,7 +195,8 @@ def test_live_text_to_sql(tmp_path: Path) -> None:
             sql_ms.append((time.perf_counter() - started) * 1000)
             flat = " ".join(str(v) for row in res.get("rows") or [] for v in row)
             sql_ok = bool(res.get("used")) and contains(flat, value)
-            on, _ = chat(data_kb, q["question"], "auto")
+            on, on_body = chat(data_kb, q["question"], "auto")
+            chat_data = on_body.get("data") or {}
             off, _ = chat(docs_kb, q["question"], "off")
             hits = {
                 "sql ok": sql_ok,
@@ -208,6 +209,7 @@ def test_live_text_to_sql(tmp_path: Path) -> None:
                 f"{q['id']:14} expected={value!r:10} "
                 + " ".join(f"{k}={'Y' if v else '-'}" for k, v in hits.items())
                 + f" sql={res.get('sql')!r} error={res.get('error')} answer={on[:80]!r}"
+                + f" chat_sql={chat_data.get('sql')!r} chat_rows={chat_data.get('rows')}"
             )
         n = len(questions)
         print("score:", {k: f"{v}/{n}" for k, v in score.items()})
