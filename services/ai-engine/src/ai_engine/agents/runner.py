@@ -550,6 +550,8 @@ class AgentService:
                     kind=e["kind"],
                     url=e.get("url"),
                     grade="web result (not from your documents)" if e["kind"] == "web" else None,
+                    modality=e.get("modality", "text"),
+                    asset_id=e.get("asset_id"),
                 )
             )
         docs = fit_sources(docs[:MAX_SOURCES], budget_tokens) if docs else []

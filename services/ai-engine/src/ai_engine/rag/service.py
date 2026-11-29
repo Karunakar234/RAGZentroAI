@@ -248,6 +248,9 @@ class RagService:
                 knowledge_base_name=h.get("knowledge_base_name") if len(kbs) > 1 else None,
                 grade=h.get("grade"),
                 graph_facts=list(h.get("graph_facts") or []),
+                modality=str((h["metadata"] or {}).get("kind") or "text"),
+                asset_id=(h["metadata"] or {}).get("asset_id"),
+                described_by=(h["metadata"] or {}).get("described_by"),
             )
             for i, h in enumerate(hits, start=1)
         ]

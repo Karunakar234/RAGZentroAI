@@ -386,6 +386,55 @@ BEGIN
   END IF;
 END $$;
 
+-- 24. document assets are tenant-isolated, PNG-only and removed with their document
+SET app.current_org = '00000000-0000-0000-0000-00000000000a';
+INSERT INTO documents (id, organization_id, knowledge_base_id, title, source_uri, content_sha256)
+  VALUES ('00000000-0000-0000-0000-0000000000c0', '00000000-0000-0000-0000-00000000000a',
+          '00000000-0000-0000-0000-0000000000a1', 'scan.png', 'upload://scan.png', repeat('e', 64));
+INSERT INTO document_assets (id, organization_id, document_id, document_version, kind, width, height, size_bytes,
+                             mime_type, storage_key, sha256)
+  VALUES ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-00000000000a',
+          '00000000-0000-0000-0000-0000000000c0', 1, 'image', 640, 480, 1000, 'image/png', 'k/asset-1', repeat('c', 64));
+DO $$
+BEGIN
+  BEGIN
+    INSERT INTO document_assets (id, organization_id, document_id, document_version, kind, width, height, size_bytes,
+                                 mime_type, storage_key, sha256)
+      VALUES (gen_random_uuid(), '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000c0', 1,
+              'image', 10, 10, 10, 'image/svg+xml', 'k/asset-2', repeat('c', 64));
+    RAISE EXCEPTION 'non-PNG asset accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  BEGIN
+    UPDATE knowledge_bases SET ocr = 'always' WHERE id = '00000000-0000-0000-0000-0000000000a1';
+    RAISE EXCEPTION 'unknown OCR mode accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+END $$;
+SET app.current_org = '00000000-0000-0000-0000-00000000000b';
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM document_assets) <> 0 THEN
+    RAISE EXCEPTION 'tenant B can see tenant A assets';
+  END IF;
+  BEGIN
+    INSERT INTO document_assets (id, organization_id, document_id, document_version, kind, width, height, size_bytes,
+                                 mime_type, storage_key, sha256)
+      VALUES (gen_random_uuid(), '00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000000c0', 1,
+              'image', 10, 10, 10, 'image/png', 'k/asset-3', repeat('c', 64));
+    RAISE EXCEPTION 'asset attached to a foreign document';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  END;
+END $$;
+SET app.current_org = '00000000-0000-0000-0000-00000000000a';
+DELETE FROM documents WHERE id = '00000000-0000-0000-0000-0000000000c0';
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM document_assets) <> 0 THEN
+    RAISE EXCEPTION 'assets outlived their document';
+  END IF;
+END $$;
+
 -- 18. conversations and messages are tenant-isolated, and cascade with their knowledge base
 SET app.current_org = '00000000-0000-0000-0000-00000000000a';
 INSERT INTO conversations (id, organization_id, knowledge_base_id, title, model)

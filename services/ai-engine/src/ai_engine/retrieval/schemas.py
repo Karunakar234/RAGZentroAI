@@ -48,8 +48,11 @@ class RetrievalSettingsIn(BaseModel):
     rerank_method: Literal["llm", "api"] | None = None
     # v0.9: chat model that extracts entities and relations while indexing (None: no knowledge graph)
     graph_model: str | None = Field(default=None, min_length=3, max_length=200)
+    # v0.10: OCR for scanned pages and images ("auto"), and an optional vision model that describes images
+    ocr: Literal["off", "auto"] | None = None
+    vision_model: str | None = Field(default=None, min_length=3, max_length=200)
 
-    @field_validator("rerank_model", "graph_model")
+    @field_validator("rerank_model", "graph_model", "vision_model")
     @classmethod
     def _qualified(cls, v: str | None) -> str | None:
         if v is not None:

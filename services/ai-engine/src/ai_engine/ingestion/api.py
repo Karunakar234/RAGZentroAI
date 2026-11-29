@@ -13,7 +13,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from psycopg.errors import IntegrityError
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -197,7 +197,9 @@ def build_ingestion_router(require_token: Any) -> APIRouter:
                 dimensions=dims,
                 chunk_size=body.chunk_size,
                 chunk_overlap=body.chunk_overlap,
-                settings=body.model_dump(include={*RETRIEVAL_SETTINGS, "graph_model"}, exclude_none=True),
+                settings=body.model_dump(
+                    include={*RETRIEVAL_SETTINGS, "graph_model", "ocr", "vision_model"}, exclude_none=True
+                ),
             )
         except DuplicateName:
             return problem(
@@ -338,6 +340,30 @@ def build_ingestion_router(require_token: Any) -> APIRouter:
             c.worker.wake()
         return JSONResponse({"status": "queued"}, status_code=202)
 
+    @router.get("/documents/{doc_id}/assets", response_model=None)
+    async def list_assets(doc_id: UUID, org: Org, c: Ictx) -> Response:
+        if await c.store.get_document(org, doc_id) is None:
+            return problem(404, "Not found", "No such document.", "not_found")
+        return JSONResponse({"data": [jsonable(a) for a in await c.store.assets(org, doc_id)]})
+
+    @router.get("/documents/{doc_id}/assets/{asset_id}", response_model=None)
+    async def get_asset(doc_id: UUID, asset_id: UUID, org: Org, c: Ictx) -> Response:
+        """An image the server produced itself (re-encoded PNG); served inline, never sniffed."""
+        asset = await c.store.asset(org, doc_id, asset_id)
+        if asset is None or not c.objects.exists(asset["storage_key"]):
+            return problem(404, "Not found", "No such image.", "not_found")
+        return FileResponse(
+            c.objects.path(asset["storage_key"]),
+            media_type="image/png",
+            headers={
+                "Cache-Control": "private, max-age=3600",
+                "X-Content-Type-Options": "nosniff",
+                "Content-Disposition": "inline",
+                "Content-Security-Policy": "default-src 'none'; sandbox",
+                "ETag": f'"{asset["sha256"]}"',
+            },
+        )
+
     @router.delete("/documents/{doc_id}", status_code=204, response_model=None)
     async def delete_doc(doc_id: UUID, org: Org, c: Ictx) -> Response:
         kb_id = await c.store.delete_document(org, doc_id)
@@ -423,12 +449,13 @@ def build_ingestion_router(require_token: Any) -> APIRouter:
                 "vector_weight",
                 "keyword_weight",
                 "rerank_method",
+                "ocr",
             )
         ):
             return problem(
                 422,
                 "Invalid value",
-                "Only description, rerank_model and graph_model can be cleared.",
+                "Only description, rerank_model, graph_model and vision_model can be cleared.",
                 "invalid_request",
             )
         try:

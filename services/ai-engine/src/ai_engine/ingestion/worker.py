@@ -3,7 +3,10 @@
 Each loop: claim one queued job (cross-tenant claim via the V4 SECURITY DEFINER function), then
 do all work inside that job's tenant scope:
 
-    extracting (10%) -> chunking (20%) -> embedding (20..90%, per batch) -> [graph (92%)] -> storing (100%)
+    extracting (10%) -> [media (15%)] -> chunking (20%) -> embedding (20..90%, per batch) -> [graph (92%)]
+    -> storing (100%)
+
+The media stage (v0.10) OCRs scanned pages and images and describes images with a vision model.
 
 The optional graph stage extracts entities and relations per chunk (v0.9) when the knowledge base has a
 graph model; its facts are stored in the same transaction as the chunks.
@@ -28,12 +31,14 @@ from ai_engine.graph.extract import ChunkFacts, Extractor
 from ai_engine.graph.neo4j import GraphMirror
 from ai_engine.ingestion.chunker import chunk_sections
 from ai_engine.ingestion.detect import EXTENSIONS, Kind
-from ai_engine.ingestion.extract import ExtractionError, extract
+from ai_engine.ingestion.extract import ExtractionError, extract, guard
 from ai_engine.ingestion.storage import LocalObjectStore
 from ai_engine.ingestion.store import IngestionStore
 from ai_engine.llm.errors import ProviderError
 from ai_engine.llm.service import ModelService
 from ai_engine.llm.types import EmbeddingRequest
+from ai_engine.media.stage import MediaResult, MediaStage, UnreadableUpload
+from ai_engine.media.vision import Describer
 
 log = logging.getLogger("ai_engine.ingestion")
 
@@ -43,6 +48,8 @@ MIME_TO_KIND: dict[str, Kind] = {
     "text/html": "html",
     "text/markdown": "markdown",
     "text/plain": "text",
+    "image/png": "image",
+    "image/jpeg": "image",
 }
 
 
@@ -82,6 +89,7 @@ class IngestionWorker:
         self.extractor = extractor
         self.graph_max_chunks = graph_max_chunks
         self.mirror = mirror
+        self.media = MediaStage(objects, Describer(models))
         self.name = f"{socket.gethostname()}:{os.getpid()}"
         self._wake = asyncio.Event()
         self._tasks: list[asyncio.Task[None]] = []
@@ -181,6 +189,19 @@ class IngestionWorker:
         except TimeoutError as exc:
             raise PermanentError("extraction_timeout", "Extracting text took too long.") from exc
 
+        media = MediaResult(sections)
+        if kind in ("pdf", "docx", "image"):
+            await self.store.update_progress(org, job_id, "media", 15)
+            try:
+                media = await self.media.run(org, ctx, path, kind, sections)
+            except UnreadableUpload as exc:
+                raise PermanentError(exc.code, exc.message) from exc
+        try:
+            sections = guard(media.sections)
+        except ExtractionError as exc:
+            self._discard(media)
+            raise PermanentError(exc.code, exc.message) from exc
+
         await self.store.update_progress(org, job_id, "chunking", 20)
         chunks = chunk_sections(sections, ctx["chunk_size"], ctx["chunk_overlap"])
         if not chunks:
@@ -218,5 +239,20 @@ class IngestionWorker:
             graph_status = "failed" if ok == 0 else "extracted" if ok == len(chunks) else "partial"
 
         await self.store.update_progress(org, job_id, "storing", 95)
-        if await self.store.complete(org, ctx, chunks, vectors, facts, graph_status) and self.mirror:
+        try:
+            done = await self.store.complete(
+                org, ctx, chunks, vectors, facts, graph_status, assets=media.assets, media=media.stats
+            )
+        except BaseException:
+            self._discard(media)
+            raise
+        if not done.ok:
+            self._discard(media)  # a newer version won: its assets are the ones to keep
+        for key in done.stale_keys:  # previous versions' images, removed from the database with them
+            self.objects.delete(key)
+        if done.ok and self.mirror:
             await self.mirror.sync(org, ctx["knowledge_base_id"])
+
+    def _discard(self, media: MediaResult) -> None:
+        for asset in media.assets:
+            self.objects.delete(asset["storage_key"])

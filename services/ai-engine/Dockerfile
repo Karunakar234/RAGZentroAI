@@ -9,6 +9,10 @@ COPY src ./src
 RUN uv sync --frozen --no-dev
 
 FROM python:3.13-slim
+# OCR (Tesseract, English) and PDF page rendering (Poppler) for scanned documents and images (v0.10)
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng poppler-utils \
+ && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10001 --no-create-home app \
  && mkdir -p /app/data/storage && chown -R app:app /app/data
 WORKDIR /app

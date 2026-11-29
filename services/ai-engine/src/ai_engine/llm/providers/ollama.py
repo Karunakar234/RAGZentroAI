@@ -124,7 +124,7 @@ class OllamaProvider:
             options["num_predict"] = max_tokens
         body: dict[str, Any] = {
             "model": model,
-            "messages": [m.model_dump() for m in messages],
+            "messages": [m.model_dump(exclude_none=True) for m in messages],  # Ollama takes "images" as is
             "stream": stream,
             "options": options,
         }

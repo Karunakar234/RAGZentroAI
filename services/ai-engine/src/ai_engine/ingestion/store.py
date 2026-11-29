@@ -39,20 +39,42 @@ RETRIEVAL_SETTINGS = (
     "rerank_model",
     "rerank_method",
 )
+MEDIA_SETTINGS = ("ocr", "vision_model")
 UPDATABLE = (
     "name",
     "description",
     "embedding_model",
     "embedding_dimensions",
     "graph_model",
+    *MEDIA_SETTINGS,
     *RETRIEVAL_SETTINGS,
 )
-# a change of these re-indexes every document (graph_model only when it is set to a model, not cleared)
-REINDEX_TRIGGERS = ("embedding_model", "embedding_dimensions", "text_search_config", "graph_model")
+# a change of these re-indexes every document (graph_model only when it is set to a model, not cleared;
+# ocr and vision_model in both directions, because their text lives in the chunks)
+REINDEX_TRIGGERS = (
+    "embedding_model",
+    "embedding_dimensions",
+    "text_search_config",
+    "graph_model",
+    "ocr",
+    "vision_model",
+)
 
 
 class DuplicateName(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class Completion:
+    """Result of IngestionStore.complete: whether this version was stored, and the storage keys of the
+    previous version's assets, removed from the database in the same transaction (delete the files)."""
+
+    ok: bool
+    stale_keys: list[str]
+
+    def __bool__(self) -> bool:
+        return self.ok
 
 
 @dataclass(frozen=True)
@@ -67,13 +89,13 @@ def vector_literal(values: Sequence[float]) -> str:
 
 KB_COLUMNS = """kb.id, kb.name, kb.description, kb.embedding_model, kb.embedding_dimensions, kb.chunk_size,
     kb.chunk_overlap, kb.text_search_config, kb.retrieval_strategy, kb.vector_weight, kb.keyword_weight,
-    kb.rerank_model, kb.rerank_method, kb.graph_model, kb.created_at, kb.updated_at,
+    kb.rerank_model, kb.rerank_method, kb.graph_model, kb.ocr, kb.vision_model, kb.created_at, kb.updated_at,
     (SELECT count(*) FROM documents d WHERE d.knowledge_base_id = kb.id) AS document_count,
     (SELECT coalesce(sum(d.chunk_count), 0) FROM documents d WHERE d.knowledge_base_id = kb.id) AS chunk_count"""
 
 DOC_COLUMNS = """d.id, d.knowledge_base_id, d.title, d.source_uri, d.mime_type, d.content_sha256, d.version, d.status,
     d.size_bytes, d.chunk_count, d.indexed_at, d.error_code, d.error_message, d.created_at, d.updated_at,
-    d.graph_status, d.graph_chunks_failed,
+    d.graph_status, d.graph_chunks_failed, d.media,
     j.id AS job_id, j.status AS job_status, j.stage AS job_stage, j.progress AS job_progress,
     j.attempts AS job_attempts, j.max_attempts AS job_max_attempts, j.run_after AS job_run_after"""
 
@@ -98,7 +120,11 @@ class IngestionStore:
         chunk_overlap: int,
         settings: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        extra = {k: v for k, v in (settings or {}).items() if k in (*RETRIEVAL_SETTINGS, "graph_model")}
+        extra = {
+            k: v
+            for k, v in (settings or {}).items()
+            if k in (*RETRIEVAL_SETTINGS, "graph_model", *MEDIA_SETTINGS)
+        }
         cols = "".join(f", {k}" for k in extra)
         marks = ", %s" * len(extra)
         try:
@@ -135,7 +161,8 @@ class IngestionStore:
         try:
             async with self.db.tenant(org) as conn:
                 cur = await conn.execute(
-                    "SELECT embedding_model, embedding_dimensions, text_search_config, graph_model FROM knowledge_bases "
+                    "SELECT embedding_model, embedding_dimensions, text_search_config, graph_model, ocr, vision_model "
+                    "FROM knowledge_bases "
                     "WHERE id = %s FOR UPDATE",
                     (kb_id,),
                 )
@@ -300,6 +327,23 @@ class IngestionStore:
             doc["jobs"] = list(await cur.fetchall())
             return doc
 
+    async def assets(self, org: UUID, doc_id: UUID) -> list[dict[str, Any]]:
+        async with self.db.tenant(org) as conn:
+            cur = await conn.execute(
+                """SELECT id, document_version, kind, page_number, width, height, size_bytes, mime_type, created_at
+                   FROM document_assets WHERE document_id = %s ORDER BY page_number NULLS LAST, created_at""",
+                (doc_id,),
+            )
+            return list(await cur.fetchall())
+
+    async def asset(self, org: UUID, doc_id: UUID, asset_id: UUID) -> dict[str, Any] | None:
+        async with self.db.tenant(org) as conn:
+            cur = await conn.execute(
+                "SELECT id, storage_key, mime_type, sha256 FROM document_assets WHERE id = %s AND document_id = %s",
+                (asset_id, doc_id),
+            )
+            return await cur.fetchone()
+
     async def delete_document(self, org: UUID, doc_id: UUID) -> UUID | None:
         """Delete a document; returns its knowledge base id, or None if it did not exist."""
         async with self.db.tenant(org) as conn:
@@ -372,7 +416,8 @@ class IngestionStore:
                 """SELECT j.id AS job_id, j.document_id, j.document_version, j.attempts, j.max_attempts,
                           j.correlation_id, v.storage_key, v.mime_type, d.title,
                           kb.id AS knowledge_base_id, kb.embedding_model, kb.embedding_dimensions,
-                          kb.chunk_size, kb.chunk_overlap, kb.text_search_config, kb.graph_model
+                          kb.chunk_size, kb.chunk_overlap, kb.text_search_config, kb.graph_model,
+                          kb.ocr, kb.vision_model
                    FROM ingestion_jobs j
                    JOIN documents d ON d.id = j.document_id
                    JOIN document_versions v ON v.document_id = j.document_id AND v.version = j.document_version
@@ -402,7 +447,10 @@ class IngestionStore:
         vectors: list[list[float]],
         facts: list[ChunkFacts | None] | None = None,
         graph_status: str = "off",
-    ) -> bool:
+        *,
+        assets: list[dict[str, Any]] | None = None,
+        media: dict[str, Any] | None = None,
+    ) -> "Completion":
         """Atomically replace the document's chunks (and the graph facts they support) with the new
         version's and mark it indexed. `facts[i]` belongs to `chunks[i]`; None means extraction failed."""
         dim = len(vectors[0]) if vectors else None
@@ -420,8 +468,32 @@ class IngestionStore:
                     "UPDATE ingestion_jobs SET status = 'cancelled', finished_at = now() WHERE id = %s",
                     (ctx["job_id"],),
                 )
-                return False
+                return Completion(False, [])
             await conn.execute("DELETE FROM document_chunks WHERE document_id = %s", (ctx["document_id"],))
+            cur = await conn.execute(
+                "DELETE FROM document_assets WHERE document_id = %s RETURNING storage_key",
+                (ctx["document_id"],),
+            )
+            stale_keys = [r["storage_key"] for r in await cur.fetchall()]
+            for a in assets or []:
+                await conn.execute(
+                    """INSERT INTO document_assets (id, organization_id, document_id, document_version, kind,
+                         page_number, width, height, size_bytes, mime_type, storage_key, sha256)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'image/png', %s, %s)""",
+                    (
+                        a["id"],
+                        org,
+                        ctx["document_id"],
+                        ctx["document_version"],
+                        a["kind"],
+                        a["page"],
+                        a["width"],
+                        a["height"],
+                        a["size_bytes"],
+                        a["storage_key"],
+                        a["sha256"],
+                    ),
+                )
             async with conn.cursor() as cur2:
                 await cur2.executemany(
                     """INSERT INTO document_chunks (organization_id, knowledge_base_id, document_id, document_version,
@@ -439,7 +511,7 @@ class IngestionStore:
                             c.content,
                             max(1, len(c.content) // 4),
                             c.page,
-                            Jsonb({"headings": c.headings}),
+                            Jsonb(c.metadata()),
                             vector_literal(v),
                             dim,
                             ctx["text_search_config"],
@@ -468,8 +540,13 @@ class IngestionStore:
                 await _graph().drop_communities(conn, ctx["knowledge_base_id"])
             failed = sum(1 for f in (facts or []) if f is None) + max(0, len(chunks) - len(facts or []))
             await conn.execute(
-                "UPDATE documents SET graph_status = %s, graph_chunks_failed = %s WHERE id = %s",
-                (graph_status, failed if graph_status != "off" else 0, ctx["document_id"]),
+                "UPDATE documents SET graph_status = %s, graph_chunks_failed = %s, media = %s WHERE id = %s",
+                (
+                    graph_status,
+                    failed if graph_status != "off" else 0,
+                    Jsonb(media or {}),
+                    ctx["document_id"],
+                ),
             )
             await conn.execute(
                 """UPDATE documents SET status = 'indexed', chunk_count = %s, indexed_at = now(), error_code = NULL,
@@ -485,7 +562,7 @@ class IngestionStore:
                    WHERE id = %s""",
                 (ctx["job_id"],),
             )
-            return True
+            return Completion(True, stale_keys)
 
     async def fail(self, org: UUID, job_id: UUID, *, code: str, message: str, retry_in: float | None) -> str:
         """Record a failure: requeue with backoff when `retry_in` is given and attempts remain, else fail."""

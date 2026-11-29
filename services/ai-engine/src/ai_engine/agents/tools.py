@@ -77,6 +77,8 @@ def _evidence(h: dict[str, Any], kind: str = "document") -> dict[str, Any]:
         "score": float(h.get("score") or 0.0),
         "knowledge_base_id": h.get("knowledge_base_id"),
         "url": h.get("url"),
+        "modality": ((h.get("metadata") or {}).get("kind")) or "text",
+        "asset_id": (h.get("metadata") or {}).get("asset_id"),
     }
 
 
@@ -85,8 +87,14 @@ def _passages(evidence: list[dict[str, Any]], first_id: int) -> str:
     for i, e in enumerate(evidence, start=first_id):
         where = " > ".join(e["headings"]) if e["headings"] else ""
         body = neutralize(e["content"][:OBS_PASSAGE_CHARS], "observation")
+        label = {
+            "ocr": " (OCR text)",
+            "table": " (table)",
+            "image_description": " (generated image description)",
+        }
         lines.append(
-            f"[P{i}] {neutralize(e['title'], 'observation')}{' > ' + where if where else ''}: {body}"
+            f"[P{i}] {neutralize(e['title'], 'observation')}{' > ' + where if where else ''}"
+            f"{label.get(e.get('modality', 'text'), '')}: {body}"
         )
     return "\n".join(lines)
 

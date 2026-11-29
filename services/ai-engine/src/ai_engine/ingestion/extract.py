@@ -10,12 +10,13 @@ import zipfile
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 from xml.etree.ElementTree import Element  # type only; parsing goes through defusedxml
 
 from defusedxml import ElementTree
 
 from ai_engine.ingestion.detect import Kind
+from ai_engine.media.tables import Table, find_layout_tables, from_cells
 
 MAX_PAGES = 2_000
 MAX_TEXT_CHARS = 5_000_000
@@ -35,6 +36,23 @@ class Section:
     text: str
     page: int | None = None
     headings: list[str] = field(default_factory=list)
+    # v0.10: "text" | "ocr" | "table" | "image_description";
+    # tables keep their rows, media sections their asset
+    kind: str = "text"
+    table: Table | None = None
+    meta: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class RawImage:
+    """An image found inside a document (bytes as stored there: untrusted, not yet decoded)."""
+
+    data: bytes
+    page: int | None = None
+
+
+MAX_IMAGES = 50
+MAX_IMAGE_BYTES = 25 * 1024 * 1024
 
 
 def _normalize(text: str) -> str:
@@ -43,11 +61,13 @@ def _normalize(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
-def _guard(sections: list[Section]) -> list[Section]:
+def guard(sections: list[Section]) -> list[Section]:
+    """Drop empty sections; fail when nothing is left or the text is too large."""
     sections = [s for s in sections if s.text.strip()]
     if not sections:
         raise ExtractionError(
-            "no_text", "No text could be extracted (scanned PDFs need OCR, planned for v0.10)."
+            "no_text",
+            "No text could be extracted. For scanned pages or images, keep OCR on (or add a vision model).",
         )
     if sum(len(s.text) for s in sections) > MAX_TEXT_CHARS:
         raise ExtractionError(
@@ -70,16 +90,27 @@ def extract_pdf(path: Path) -> list[Section]:
         sections: list[Section] = []
         total = 0
         for number, page in enumerate(reader.pages, start=1):
-            text = _normalize(page.extract_text() or "")
-            total += len(text)
+            raw = page.extract_text() or ""
+            tables: list[Table] = []
+            if raw.strip():
+                try:  # columns survive only in layout mode; used when it finds grid-like tables
+                    rest, tables = find_layout_tables(page.extract_text(extraction_mode="layout") or "")
+                except Exception:
+                    tables = []
+                if tables:
+                    raw = rest
+            text = _normalize(raw)
+            total += len(text) + sum(len(t.render()) for t in tables)
             if total > MAX_TEXT_CHARS:
                 raise ExtractionError("too_large", "The PDF contains too much text.")
+            # empty pages are kept (text ""): the media stage OCRs them, then guard() drops what stays empty
             sections.append(Section(text, page=number))
+            sections += [Section(t.render(), page=number, kind="table", table=t) for t in tables]
     except ExtractionError:
         raise
     except (PdfReadError, ValueError, KeyError, TypeError, OSError) as exc:
         raise ExtractionError("corrupt_file", "The PDF could not be read; it may be damaged.") from exc
-    return _guard(sections)
+    return sections
 
 
 # ------------------------------------------------------------------ DOCX
@@ -135,14 +166,15 @@ def extract_docx(path: Path) -> list[Section]:
             elif text:
                 buffer.append(text)
         elif block.tag == f"{W}tbl":
-            rows = []
-            for tr in block.iter(f"{W}tr"):
-                cells = [_para_text(tc).strip() for tc in tr.iter(f"{W}tc")]
-                rows.append(" | ".join(cells))
-            if rows:
-                buffer.append("\n".join(rows))
+            rows = [[_para_text(tc).strip() for tc in tr.iter(f"{W}tc")] for tr in block.iter(f"{W}tr")]
+            table = from_cells(rows)
+            if table is not None:  # a table is its own section, so chunks keep its header row
+                flush()
+                sections.append(Section(table.render(), headings=list(headings), kind="table", table=table))
+            elif any(any(c for c in r) for r in rows):  # a one-row or one-column "table": plain text
+                buffer.append("\n".join(" | ".join(r) for r in rows))
     flush()
-    return _guard(sections)
+    return sections  # may be empty (a document of images): the worker guards after OCR
 
 
 # ------------------------------------------------------------------ HTML
@@ -223,7 +255,7 @@ def extract_html(text: str) -> list[Section]:
     parser.feed(text)
     parser.close()
     parser._flush()
-    return _guard(parser.sections)
+    return guard(parser.sections)
 
 
 # ------------------------------------------------------------------ Markdown / text
@@ -250,19 +282,70 @@ def extract_markdown(text: str) -> list[Section]:
             buffer.append(line)
     if buffer:
         sections.append(Section(_normalize("\n".join(buffer)), headings=list(headings)))
-    return _guard(sections)
+    return guard(sections)
 
 
 def extract_text(text: str) -> list[Section]:
-    return _guard([Section(_normalize(text))])
+    return guard([Section(_normalize(text))])
 
 
 def _read_text(path: Path) -> str:
     return path.read_bytes().decode("utf-8-sig", errors="replace")
 
 
+# ------------------------------------------------------------------ images inside documents
+def pdf_images(path: Path) -> list[RawImage]:
+    from pypdf import PdfReader
+
+    found: list[RawImage] = []
+    try:
+        reader = PdfReader(path, strict=False)
+        for number, page in enumerate(reader.pages, start=1):
+            for image in page.images:
+                data = image.data
+                if 0 < len(data) <= MAX_IMAGE_BYTES:
+                    found.append(RawImage(data, number))
+                if len(found) >= MAX_IMAGES:
+                    return found
+    except Exception:
+        return found
+    return found
+
+
+def docx_images(path: Path) -> list[RawImage]:
+    found: list[RawImage] = []
+    try:
+        with zipfile.ZipFile(path) as z:
+            for info in z.infolist():
+                name = info.filename.lower()
+                is_image = name.startswith("word/media/") and name.endswith(
+                    (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp")
+                )
+                if is_image and 0 < info.file_size <= MAX_IMAGE_BYTES:
+                    found.append(RawImage(z.read(info)))
+                if len(found) >= MAX_IMAGES:
+                    break
+    except (zipfile.BadZipFile, OSError):
+        return found
+    return found
+
+
+def document_images(path: Path, kind: Kind) -> list[RawImage]:
+    if kind == "pdf":
+        return pdf_images(path)
+    if kind == "docx":
+        return docx_images(path)
+    if kind == "image":
+        data = path.read_bytes()
+        return [RawImage(data)] if len(data) <= MAX_IMAGE_BYTES else []
+    return []
+
+
 def extract(path: Path, kind: Kind) -> list[Section]:
-    """Dispatch by detected kind. Raises ExtractionError on permanent problems."""
+    """Dispatch by detected kind. Raises ExtractionError on permanent problems. PDF and DOCX may return
+    sections without text (scanned pages, images only); call guard() after the media stage."""
+    if kind == "image":
+        return []
     if kind == "pdf":
         return extract_pdf(path)
     if kind == "docx":

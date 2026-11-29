@@ -38,7 +38,11 @@ def make_pdf(pages: list[str]) -> bytes:
     return out.getvalue()
 
 
-def make_docx(paragraphs: list[tuple[str | None, str]], table: list[list[str]] | None = None) -> bytes:
+def make_docx(
+    paragraphs: list[tuple[str | None, str]],
+    table: list[list[str]] | None = None,
+    images: list[bytes] | None = None,
+) -> bytes:
     """A minimal DOCX. Each paragraph is (style id or None, text), e.g. ("Heading1", "Intro")."""
     w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
     body = []
@@ -68,4 +72,65 @@ def make_docx(paragraphs: list[tuple[str | None, str]], table: list[list[str]] |
             "</Types>",
         )
         z.writestr("word/document.xml", document)
+        for i, image in enumerate(images or [], start=1):
+            z.writestr(f"word/media/image{i}.png", image)
     return buf.getvalue()
+
+
+# ------------------------------------------------------------------ images (v0.10)
+def text_image(
+    lines: list[str], size: tuple[int, int] = (1200, 400), fmt: str = "PNG", font_size: int = 44
+) -> bytes:
+    """A white image with black text, readable by OCR."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    im = Image.new("RGB", size, "white")
+    draw = ImageDraw.Draw(im)
+    font = ImageFont.load_default(size=font_size)
+    for i, line in enumerate(lines):
+        draw.text((40, 40 + i * int(font_size * 1.6)), line, fill="black", font=font)
+    out = io.BytesIO()
+    im.save(out, format=fmt)
+    return out.getvalue()
+
+
+def scanned_pdf(pages: list[list[str]]) -> bytes:
+    """A PDF whose pages are only pictures of text (no text layer), like a scan."""
+    from PIL import Image
+
+    images = [
+        Image.open(io.BytesIO(text_image(lines, size=(1700, 2200), font_size=56))).convert("RGB")
+        for lines in pages
+    ]
+    out = io.BytesIO()
+    images[0].save(out, format="PDF", save_all=True, append_images=images[1:], resolution=200)
+    return out.getvalue()
+
+
+def make_pdf_table(title: str, rows: list[list[str]], col_width: int = 150) -> bytes:
+    """A one-page PDF with a title line and a grid of cells drawn at fixed column positions."""
+    ops = [f"BT /F1 12 Tf 72 740 Td ({title}) Tj ET"]
+    for r, row in enumerate(rows):
+        for c, cell in enumerate(row):
+            ops.append(f"BT /F1 10 Tf {72 + c * col_width} {700 - r * 16} Td ({cell}) Tj ET")
+    stream = "\n".join(ops).encode()
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
+        b"/Resources << /Font << /F1 5 0 R >> >> >>",
+        b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    out = io.BytesIO()
+    out.write(b"%PDF-1.4\n")
+    offsets = []
+    for n, body in enumerate(objects, start=1):
+        offsets.append(out.tell())
+        out.write(f"{n} 0 obj\n".encode() + body + b"\nendobj\n")
+    xref = out.tell()
+    out.write(f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode())
+    for off in offsets:
+        out.write(f"{off:010d} 00000 n \n".encode())
+    out.write(f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
+    return out.getvalue()

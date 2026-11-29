@@ -12,9 +12,26 @@ MAX_TOTAL_CHARS = 400_000
 MAX_FALLBACKS = 3
 
 
+MAX_IMAGES = 4
+MAX_IMAGE_B64 = 8_000_000  # ~6 MB of image data per image
+
+
 class ChatMessage(BaseModel):
     role: Role
     content: str = Field(max_length=200_000)
+    # v0.10: base64-encoded images for vision models (sent only to the provider; never logged or stored)
+    images: list[str] | None = Field(default=None, max_length=MAX_IMAGES)
+
+    @field_validator("images")
+    @classmethod
+    def _bounded(cls, v: list[str] | None) -> list[str] | None:
+        for image in v or []:
+            if not image or len(image) > MAX_IMAGE_B64 or not image.isascii():
+                raise ValueError("images must be base64 strings of at most ~6 MB")
+        return v
+
+    def text_only(self) -> dict[str, str]:
+        return {"role": self.role, "content": self.content}
 
 
 class ChatRequest(BaseModel):

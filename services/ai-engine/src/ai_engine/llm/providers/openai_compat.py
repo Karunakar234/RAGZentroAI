@@ -99,7 +99,7 @@ class OpenAICompatibleProvider:
     ) -> dict[str, Any]:
         body: dict[str, Any] = {
             "model": model,
-            "messages": [m.model_dump() for m in messages],
+            "messages": [_message(m) for m in messages],
             "stream": stream,
         }
         if temperature is not None:
@@ -207,3 +207,12 @@ class OpenAICompatibleProvider:
         return [float(s) for s in scores if s is not None], (
             Usage(int(tokens), 0, estimated=False) if isinstance(tokens, int) else None
         )
+
+
+def _message(m: ChatMessage) -> dict[str, Any]:
+    """OpenAI chat format; images become `image_url` content parts with data URLs."""
+    if not m.images:
+        return m.text_only()
+    parts: list[dict[str, Any]] = [{"type": "text", "text": m.content}]
+    parts += [{"type": "image_url", "image_url": {"url": f"data:image/png;base64,{img}"}} for img in m.images]
+    return {"role": m.role, "content": parts}

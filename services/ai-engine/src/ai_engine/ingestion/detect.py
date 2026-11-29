@@ -5,6 +5,7 @@ Uploads are untrusted. The extension must be one we support AND the bytes must m
 - DOCX  is a ZIP whose entries include word/document.xml, isn't encrypted, and whose total
         uncompressed size is bounded (zip-bomb guard)
 - MD / TXT / HTML  are valid UTF-8 text without NUL bytes (HTML must also look like markup)
+- PNG / JPEG  start with their signatures; the image itself is decoded (with pixel limits) only by the worker
 """
 
 import zipfile
@@ -12,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-Kind = Literal["pdf", "docx", "html", "markdown", "text"]
+Kind = Literal["pdf", "docx", "html", "markdown", "text", "image"]
 
 EXTENSIONS: dict[str, Kind] = {
     ".pdf": "pdf",
@@ -22,6 +23,9 @@ EXTENSIONS: dict[str, Kind] = {
     ".md": "markdown",
     ".markdown": "markdown",
     ".txt": "text",
+    ".png": "image",
+    ".jpg": "image",
+    ".jpeg": "image",
 }
 MIME: dict[Kind, str] = {
     "pdf": "application/pdf",
@@ -29,6 +33,7 @@ MIME: dict[Kind, str] = {
     "html": "text/html",
     "markdown": "text/markdown",
     "text": "text/plain",
+    "image": "image/png",  # uploads are re-encoded to PNG when processed
 }
 MAX_DOCX_UNCOMPRESSED = 200 * 1024 * 1024
 MAX_DOCX_ENTRIES = 5_000
@@ -109,6 +114,10 @@ def detect_type(path: Path, filename: str) -> DetectedType:
         if not head.startswith(b"PK\x03\x04"):
             raise UnsupportedFile("content_mismatch", "The file is not a valid DOCX document.")
         _check_docx(path)
+    elif kind == "image":
+        if not head.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")):
+            raise UnsupportedFile("content_mismatch", "The file is not a PNG or JPEG image.")
+        return DetectedType(kind, "image/jpeg" if head.startswith(b"\xff\xd8\xff") else "image/png")
     else:
         if head.startswith((b"%PDF-", b"PK\x03\x04")):
             raise UnsupportedFile("content_mismatch", "The file content does not match its extension.")

@@ -52,6 +52,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v6
+      - name: OCR tools (v0.10 media tests use the real binaries)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends tesseract-ocr tesseract-ocr-eng poppler-utils
       - run: uv sync --frozen
       - run: uv run ruff check . && uv run ruff format --check .
       - run: uv run mypy
@@ -76,6 +78,7 @@ jobs:
     env:
       CHAT_MODEL: qwen3:0.6b
       EMBED_MODEL: all-minilm
+      VISION_MODEL: moondream
     services:
       postgres:   # real database for the end-to-end RAG test (ingest -> retrieve -> answer)
         image: pgvector/pgvector:pg16
@@ -97,16 +100,19 @@ jobs:
           (ollama serve > /tmp/ollama.log 2>&1 &)
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:11434/api/version && break; sleep 1; done
       - name: Pull tiny models
-        run: ollama pull "$CHAT_MODEL" && ollama pull "$EMBED_MODEL"
+        run: ollama pull "$CHAT_MODEL" && ollama pull "$EMBED_MODEL" && ollama pull "$VISION_MODEL"
+      - name: OCR tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends tesseract-ocr tesseract-ocr-eng poppler-utils
       - run: uv sync --frozen
       - name: Live tests against a real model (fails instead of skipping if Ollama is missing)
-        run: uv run pytest tests/test_llm_ollama_live.py tests/test_rag_live.py tests/test_retrieval_eval_live.py tests/test_rag_eval_live.py tests/test_agent_live.py tests/test_graph_eval_live.py -v -rP -m ollama   # -rP prints what the real model answered
+        run: uv run pytest tests/test_llm_ollama_live.py tests/test_rag_live.py tests/test_retrieval_eval_live.py tests/test_rag_eval_live.py tests/test_agent_live.py tests/test_graph_eval_live.py tests/test_media_eval_live.py -v -rP -m ollama   # -rP prints what the real model answered
         env:
           RAGZ_TEST_DATABASE_URL: "postgresql://ragz_app:ci-app@localhost:5432/ragz_test"
           RAGZ_REQUIRE_OLLAMA: "1"
           RAGZ_TEST_OLLAMA_URL: http://127.0.0.1:11434
           RAGZ_TEST_CHAT_MODEL: ${{ env.CHAT_MODEL }}
           RAGZ_TEST_EMBED_MODEL: ${{ env.EMBED_MODEL }}
+          RAGZ_TEST_VISION_MODEL: ${{ env.VISION_MODEL }}
       - if: failure()
         run: tail -50 /tmp/ollama.log
 

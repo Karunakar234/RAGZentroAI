@@ -16,6 +16,7 @@ dependencies = [
     "psycopg-pool>=3.3,<3.4",
     "pypdf>=7.2,<8",
     "defusedxml>=0.7.1,<0.8",
+    "pillow>=12.3,<13",  # v0.10: safe image decoding (decompression-bomb limits), re-encoding to PNG
 ]
 
 [dependency-groups]
