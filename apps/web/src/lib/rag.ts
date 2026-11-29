@@ -12,6 +12,36 @@ export interface Citation {
   excerpt: string;
   score: number;
   cited: boolean;
+  knowledge_base_id?: string | null;
+  knowledge_base_name?: string | null;
+}
+
+export type RoutingMode = "off" | "auto" | "expand";
+
+export interface QueryPlan {
+  intent: "chitchat" | "lookup" | "multi_part" | "comparison";
+  mode: "none" | "single" | "multi_query" | "decompose";
+  queries: string[];
+  sub_questions: string[];
+  strategy: string | null;
+  keyword_weight: number | null;
+  reason: string;
+  source: string;
+}
+
+const INTENT_TEXT: Record<QueryPlan["intent"], string> = {
+  chitchat: "Small talk", lookup: "Lookup", multi_part: "Multi-part question", comparison: "Comparison",
+};
+
+/** One line describing what the router decided. */
+export function describePlan(p: QueryPlan): string {
+  const parts = [INTENT_TEXT[p.intent] ?? p.intent];
+  if (p.mode === "decompose") parts.push(`split into ${p.sub_questions.length} sub-questions`);
+  if (p.mode === "multi_query") parts.push(`${p.queries.length - 1 - p.sub_questions.length} rephrasings`);
+  if (p.keyword_weight) parts.push("keyword-weighted");
+  if (p.source === "model") parts.push("planned by the model");
+  else if (p.source.startsWith("rules (")) parts.push("rules (model plan unusable)");
+  return parts.join(" · ");
 }
 
 export type AnswerStatus = "complete" | "insufficient_evidence" | "error" | "cancelled";
@@ -25,6 +55,7 @@ export interface StoredMessage {
   status: AnswerStatus;
   model: string | null;
   error_code: string | null;
+  plan?: QueryPlan | null;
   created_at: string;
 }
 
@@ -52,6 +83,7 @@ export interface Turn {
   standaloneQuery: string | null;
   model: string | null;
   error: string | null;
+  plan?: QueryPlan | null;
 }
 
 export type Segment = { kind: "text"; text: string } | { kind: "cite"; id: string };
@@ -80,6 +112,7 @@ export function turnsFromMessages(messages: StoredMessage[]): Turn[] {
       const t = turns[turns.length - 1];
       Object.assign(t, {
         answer: m.content, status: m.status, sources: m.citations, standaloneQuery: m.standalone_query, model: m.model,
+        plan: m.plan ?? null,
         error: m.status === "error" ? "The answer could not be completed." : null,
       });
     }
@@ -87,7 +120,8 @@ export function turnsFromMessages(messages: StoredMessage[]): Turn[] {
   return turns;
 }
 
-export function citationLabel(c: Pick<Citation, "title" | "page" | "headings">): string {
+export function citationLabel(c: Pick<Citation, "title" | "page" | "headings"> & { knowledge_base_name?: string | null }): string {
   const where = [c.page ? `p. ${c.page}` : null, c.headings.length ? c.headings.join(" › ") : null].filter(Boolean);
-  return where.length ? `${c.title} · ${where.join(" · ")}` : c.title;
+  const base = c.knowledge_base_name ? `${c.knowledge_base_name} / ${c.title}` : c.title;
+  return where.length ? `${base} · ${where.join(" · ")}` : base;
 }

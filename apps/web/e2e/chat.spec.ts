@@ -53,7 +53,7 @@ test("grounded answer streams with clickable citations and the request carries t
   await page.getByLabel("Question", { exact: true }).fill("What is the refund window?");
   await page.getByRole("button", { name: "Send question" }).click();
   await expect(page.getByRole("list", { name: "Conversation" })).toContainText("Refunds must be requested within thirty days");
-  expect(sent).toEqual({ message: "What is the refund window?", model: "ollama/qwen3:8b", conversation_id: null });
+  expect(sent).toEqual({ message: "What is the refund window?", model: "ollama/qwen3:8b", conversation_id: null, routing: "auto" });
   const cite = page.getByRole("button", { name: /Source S1: policies\.md · Store policies › Refunds/ });
   await cite.click();
   await expect(page.getByText("Refund requests must be submitted within thirty days of purchase.").first()).toBeVisible();
@@ -144,4 +144,34 @@ test("chat sends a chosen retrieval strategy", async ({ page }) => {
   await page.getByRole("button", { name: "Send question" }).click();
   await expect(page.getByText("Not enough evidence")).toBeVisible();
   expect(sent).toMatchObject({ message: "refund?", strategy: "keyword" });
+});
+
+test("routing plan is shown and extra knowledge bases and routing mode are sent", async ({ page }) => {
+  await mockApi(page);
+  const HR = { ...KB, id: "9c2f7c1e-8a6b-4c3d-9e0f-1a2b3c4d5e6f", name: "HR handbook" };
+  await page.route("**/api/knowledge-bases", (r) => r.fulfill({ json: { data: [KB, HR] } }));
+  let sent: Record<string, unknown> | null = null;
+  await page.route(`**/api/knowledge-bases/${KB_ID}/chat`, (r) => {
+    sent = r.request().postDataJSON() as Record<string, unknown>;
+    return r.fulfill({ headers: { "Content-Type": "text/event-stream" }, body: sse([
+      ["retrieval", { conversation_id: CONV_ID, user_message_id: "u1", standalone_query: "q",
+        plan: { intent: "multi_part", mode: "decompose", queries: ["refund window and parental leave?", "refund window?", "parental leave?"],
+          sub_questions: ["refund window?", "parental leave?"], strategy: null, keyword_weight: null, reason: "2 questions in one message", source: "model" },
+        sources: [{ ...SOURCE, knowledge_base_name: "HR handbook", title: "leave.md" }] }],
+      ["delta", { content: "Sixteen weeks [S1]." }],
+      ["done", { status: "complete", citations: [{ ...SOURCE, cited: true }], message_id: "m1", model_called: true }],
+    ]) });
+  });
+  await page.goto("/chat");
+  await page.getByText("Retrieval", { exact: true }).click();
+  await page.getByLabel("Query routing").selectOption("expand");
+  await page.getByRole("checkbox", { name: "HR handbook" }).check();
+  await page.getByLabel("Question", { exact: true }).fill("refund window and parental leave?");
+  await page.getByRole("button", { name: "Send question" }).click();
+  await page.getByText(/Plan: Multi-part question · split into 2 sub-questions · planned by the model/).click();
+  await expect(page.getByRole("list", { name: "Searches run" })).toContainText("parental leave?");
+  await expect(page.getByRole("button", { name: /Source S1: HR handbook \/ leave\.md/ })).toBeVisible();
+  expect(sent).toMatchObject({ routing: "expand", knowledge_base_ids: [HR.id] });
+  const results = await new AxeBuilder({ page }).analyze();
+  expect(results.violations).toEqual([]);
 });

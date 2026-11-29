@@ -38,3 +38,19 @@ it("labels citations with page and section", () => {
   expect(citationLabel({ title: "guide.pdf", page: 4, headings: ["Billing", "Refunds"] })).toBe("guide.pdf · p. 4 · Billing › Refunds");
   expect(citationLabel({ title: "notes.txt", page: null, headings: [] })).toBe("notes.txt");
 });
+
+describe("describePlan", () => {
+  it("summarizes router decisions", async () => {
+    const { describePlan } = await import("@/lib/rag");
+    const base = { queries: ["q"], sub_questions: [], strategy: null, keyword_weight: null, reason: "", source: "rules" };
+    expect(describePlan({ ...base, intent: "lookup", mode: "single" })).toBe("Lookup");
+    expect(describePlan({ ...base, intent: "multi_part", mode: "decompose", queries: ["q", "a", "b"], sub_questions: ["a", "b"], source: "model" }))
+      .toBe("Multi-part question · split into 2 sub-questions · planned by the model");
+    expect(describePlan({ ...base, intent: "lookup", mode: "multi_query", queries: ["q", "r1", "r2"], keyword_weight: 2, source: "rules (model output unusable)" }))
+      .toBe("Lookup · 2 rephrasings · keyword-weighted · rules (model plan unusable)");
+  });
+  it("prefixes the knowledge base in multi-knowledge-base citations", async () => {
+    const { citationLabel } = await import("@/lib/rag");
+    expect(citationLabel({ title: "a.md", page: null, headings: [], knowledge_base_name: "HR" })).toBe("HR / a.md");
+  });
+});

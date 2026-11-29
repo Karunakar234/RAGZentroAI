@@ -14,7 +14,8 @@ import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { type DocumentRow, getJson, send, STRATEGIES, type Strategy } from "@/lib/knowledge";
 import { describeError, readProblem } from "@/lib/models";
 import {
-  type Citation, citationLabel, type Conversation, type ConversationDetail, segmentAnswer, type Turn, turnsFromMessages,
+  type Citation, citationLabel, type Conversation, type ConversationDetail, describePlan, type QueryPlan, type RoutingMode,
+  segmentAnswer, type Turn, turnsFromMessages,
 } from "@/lib/rag";
 import { parseSse } from "@/lib/sse";
 import { cn } from "@/lib/utils";
@@ -30,6 +31,8 @@ export function ChatWorkspace() {
   const [model, setModel] = useState("");
   const [strategy, setStrategy] = useState<Strategy | "">("");
   const [docFilter, setDocFilter] = useState("");
+  const [routing, setRouting] = useState<RoutingMode>("auto");
+  const [extraKbs, setExtraKbs] = useState<string[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState("");
@@ -100,6 +103,7 @@ export function ChatWorkspace() {
         body: JSON.stringify({
           message: question, model: activeModel, conversation_id: conversationId,
           ...(strategy ? { strategy } : {}), ...(docFilter ? { filters: { document_ids: [docFilter] } } : {}),
+          routing, ...(extraKbs.length ? { knowledge_base_ids: extraKbs } : {}),
         }),
         signal: controller.signal,
       });
@@ -111,7 +115,8 @@ export function ChatWorkspace() {
         const data = JSON.parse(ev.data) as Record<string, unknown>;
         if (ev.event === "retrieval") {
           setConversationId(String(data.conversation_id));
-          update(key, { sources: data.sources as Citation[], standaloneQuery: String(data.standalone_query), status: "streaming" });
+          update(key, { sources: data.sources as Citation[], standaloneQuery: String(data.standalone_query), status: "streaming",
+            plan: (data.plan as QueryPlan | undefined) ?? null });
         } else if (ev.event === "start") {
           update(key, { model: String(data.model) });
         } else if (ev.event === "delta") {
@@ -148,7 +153,7 @@ export function ChatWorkspace() {
         <label className="block text-xs font-medium text-muted">
           Knowledge base
           <select className={cn(fieldClass, "mt-1")} value={activeKb} disabled={busy}
-            onChange={(e) => { setKbId(e.target.value); setDocFilter(""); newChat(); }}>
+            onChange={(e) => { setKbId(e.target.value); setDocFilter(""); setExtraKbs([]); newChat(); }}>
             {(kbs.data ?? []).map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
           </select>
         </label>
@@ -167,6 +172,25 @@ export function ChatWorkspace() {
               {STRATEGIES.map((x) => <option key={x.value} value={x.value} disabled={x.value === "hybrid_rerank" && !kb?.rerank_model}>{x.label}</option>)}
             </select>
           </label>
+          <label className="mt-2 block">Query routing
+            <select className={cn(fieldClass, "mt-1")} value={routing} disabled={busy} onChange={(e) => setRouting(e.target.value as RoutingMode)}>
+              <option value="auto">Automatic (split multi-part questions)</option>
+              <option value="expand">Expanded (also search rephrasings)</option>
+              <option value="off">Off (search the question as asked)</option>
+            </select>
+          </label>
+          {(kbs.data ?? []).length > 1 && (
+            <fieldset className="mt-2">
+              <legend>Also search</legend>
+              {(kbs.data ?? []).filter((k) => k.id !== activeKb).map((k) => (
+                <label key={k.id} className="mt-1 flex items-center gap-2">
+                  <input type="checkbox" checked={extraKbs.includes(k.id)} disabled={busy || (!extraKbs.includes(k.id) && extraKbs.length >= 4)}
+                    onChange={(e) => setExtraKbs((xs) => e.target.checked ? [...xs, k.id] : xs.filter((x) => x !== k.id))} />
+                  {k.name}
+                </label>
+              ))}
+            </fieldset>
+          )}
           <label className="mt-2 block">Only in document
             <select className={cn(fieldClass, "mt-1")} value={docFilter} disabled={busy} onChange={(e) => setDocFilter(e.target.value)}>
               <option value="">All documents</option>
@@ -283,6 +307,17 @@ function TurnAnswer({ turn, kbId, selected, onSelect }: {
       )}
       {turn.standaloneQuery && turn.standaloneQuery !== turn.question && (
         <p className="mt-2 text-[11px] text-muted">Searched for: “{turn.standaloneQuery}”</p>
+      )}
+      {turn.plan && turn.plan.intent !== "chitchat" && turn.plan.source !== "off" && (
+        <details className="mt-2 text-[11px] text-muted">
+          <summary className="cursor-pointer">Plan: {describePlan(turn.plan)}</summary>
+          <p className="mt-1">{turn.plan.reason}</p>
+          {turn.plan.queries.length > 1 && (
+            <ol className="mt-1 list-decimal pl-5" aria-label="Searches run">
+              {turn.plan.queries.map((q, i) => <li key={i}>{q}</li>)}
+            </ol>
+          )}
+        </details>
       )}
     </div>
   );
