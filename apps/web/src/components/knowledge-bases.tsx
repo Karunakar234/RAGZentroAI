@@ -9,7 +9,7 @@ import { fetchModels } from "@/components/playground";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
-import { getJson, type KnowledgeBase, send } from "@/lib/knowledge";
+import { getJson, type KnowledgeBase, SEARCH_LANGUAGES, send } from "@/lib/knowledge";
 import { cn } from "@/lib/utils";
 
 export const fieldClass =
@@ -25,7 +25,7 @@ export function KnowledgeBases({ compact = false }: { compact?: boolean }) {
   const kbs = useQuery({ queryKey: ["knowledge-bases"], queryFn: fetchKnowledgeBases });
   const models = useQuery({ queryKey: ["models"], queryFn: fetchModels, staleTime: 30_000, enabled: !compact });
   const embeddingModels = (models.data?.data ?? []).filter((m) => m.capabilities.embeddings);
-  const [form, setForm] = useState({ name: "", description: "", model: "", chunkSize: "1000", overlap: "150" });
+  const [form, setForm] = useState({ name: "", description: "", model: "", chunkSize: "1000", overlap: "150", language: "english" });
   const [error, setError] = useState<string | null>(null);
 
   const create = useMutation({
@@ -35,6 +35,7 @@ export function KnowledgeBases({ compact = false }: { compact?: boolean }) {
       embedding_model: form.model || embeddingModels[0]?.id,
       chunk_size: Number(form.chunkSize),
       chunk_overlap: Number(form.overlap),
+      text_search_config: form.language,
     }),
     onSuccess: async () => {
       setForm((f) => ({ ...f, name: "", description: "" }));
@@ -126,6 +127,12 @@ export function KnowledgeBases({ compact = false }: { compact?: boolean }) {
                 onChange={(e) => setForm({ ...form, overlap: e.target.value })} />
             </label>
           </div>
+          <label className="block text-xs font-medium text-muted">
+            Keyword search language
+            <select className={cn(fieldClass, "mt-1")} value={form.language} onChange={(e) => setForm({ ...form, language: e.target.value })}>
+              {SEARCH_LANGUAGES.map((l) => <option key={l} value={l}>{l}</option>)}
+            </select>
+          </label>
           {error && <p role="alert" className="text-xs text-bad">{error}</p>}
           <Button type="submit" className="w-full" disabled={create.isPending || embeddingModels.length === 0}>
             {create.isPending ? "Creating…" : "Create knowledge base"}

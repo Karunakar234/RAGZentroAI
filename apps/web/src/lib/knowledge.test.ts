@@ -45,3 +45,17 @@ describe("formatBytes", () => {
     expect(formatBytes(3 * 1_048_576)).toBe("3.0 MB");
   });
 });
+
+describe("search helpers", () => {
+  it("summarizes why a hit matched", async () => {
+    const { matchSummary } = await import("@/lib/knowledge");
+    const hit = { id: "1", chunk_index: 0, content: "", page_number: null, metadata: {}, document_id: "d", title: "t", score: 0.03,
+      vector_score: 0.71, keyword_score: 0.2, keyword_coverage: 0.5, vector_rank: 2, keyword_rank: 1, rerank_score: 0.9 };
+    expect(matchSummary(hit)).toBe("semantic #2 (0.71) · keyword #1 (50% of terms) · rerank 0.90");
+    expect(matchSummary({ ...hit, vector_rank: null, rerank_score: null })).toBe("keyword #1 (50% of terms)");
+  });
+  it("drops empty filters", async () => {
+    const { cleanFilters } = await import("@/lib/knowledge");
+    expect(cleanFilters({ document_ids: [], heading: "  ", mime_types: ["application/pdf"] })).toEqual({ mime_types: ["application/pdf"] });
+  });
+});

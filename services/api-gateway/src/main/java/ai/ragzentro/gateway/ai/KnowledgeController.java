@@ -18,6 +18,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -82,6 +83,16 @@ public class KnowledgeController {
     public void get(@AuthenticationPrincipal TenantPrincipal principal, @PathVariable("id") String id,
                     HttpServletResponse response) throws IOException {
         proxy.forward("GET", "/v1/knowledge-bases/" + uuid(id, "Knowledge base id"), null,
+            principal.organizationId(), response);
+    }
+
+    @PatchMapping("/knowledge-bases/{id}")
+    @Operation(summary = "Update a knowledge base: name, description, retrieval settings (strategy, weights, "
+        + "rerank model, language) or embedding model. Changing the embedding model or language re-indexes "
+        + "every document")
+    public void update(@AuthenticationPrincipal TenantPrincipal principal, @PathVariable("id") String id,
+                       HttpServletRequest request, HttpServletResponse response) throws IOException {
+        proxy.forward("PATCH", "/v1/knowledge-bases/" + uuid(id, "Knowledge base id"), AiController.readJsonBody(request),
             principal.organizationId(), response);
     }
 

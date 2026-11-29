@@ -7,12 +7,14 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { type ChangeEvent, type DragEvent, type FormEvent, use, useState } from "react";
 
 import { fieldClass } from "@/components/knowledge-bases";
+import { fetchModels } from "@/components/playground";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import {
-  ACCEPTED_EXTENSIONS, checkFile, type ChunkRow, describeStatus, type DocumentDetail, type DocumentRow, formatBytes,
-  getJson, isInFlight, type KnowledgeBase, MAX_UPLOAD_MB, type SearchHit, send, uploadFile,
+  ACCEPTED_EXTENSIONS, checkFile, type ChunkRow, cleanFilters, describeStatus, type DocumentDetail, type DocumentRow,
+  formatBytes, getJson, isInFlight, type KnowledgeBase, matchSummary, MAX_UPLOAD_MB, SEARCH_LANGUAGES, type SearchLanguage,
+  type SearchResult, send, STRATEGIES, type Strategy, uploadFile,
 } from "@/lib/knowledge";
 import { cn } from "@/lib/utils";
 
@@ -165,7 +167,8 @@ export function DocumentExplorer({ params }: { params: Promise<{ id: string }> }
 
         <div className="space-y-6">
           {selected && <DocumentPanel docId={selected} onDeleted={async () => { setSelected(null); await refresh(); }} onChanged={refresh} />}
-          <SearchPreview kbId={id} />
+          {kb.data && <RetrievalSettings key={kb.data.updated_at} kb={kb.data} onSaved={refresh} />}
+          <SearchPreview kbId={id} kb={kb.data} documents={docs.data ?? []} />
         </div>
       </div>
     </div>
@@ -246,10 +249,16 @@ function DocumentPanel({ docId, onDeleted, onChanged }: { docId: string; onDelet
   );
 }
 
-function SearchPreview({ kbId }: { kbId: string }) {
+function SearchPreview({ kbId, kb, documents }: { kbId: string; kb?: KnowledgeBase; documents: DocumentRow[] }) {
   const [query, setQuery] = useState("");
+  const [strategy, setStrategy] = useState<Strategy | "">("");
+  const [docFilter, setDocFilter] = useState("");
+  const [heading, setHeading] = useState("");
   const search = useMutation({
-    mutationFn: async () => (await (await send(`/api/knowledge-bases/${kbId}/search`, "POST", { query, k: 5 })).json()) as { data: SearchHit[] },
+    mutationFn: async () => (await (await send(`/api/knowledge-bases/${kbId}/search`, "POST", {
+      query, k: 5, ...(strategy ? { strategy } : {}),
+      filters: cleanFilters({ document_ids: docFilter ? [docFilter] : [], heading }),
+    })).json()) as SearchResult,
   });
 
   function submit(e: FormEvent) {
@@ -257,29 +266,141 @@ function SearchPreview({ kbId }: { kbId: string }) {
     if (query.trim()) search.mutate();
   }
 
+  const defaultLabel = STRATEGIES.find((x) => x.value === kb?.retrieval_strategy)?.label ?? "default";
   return (
     <Card>
       <CardTitle>Search preview</CardTitle>
-      <CardDescription>Semantic search over the indexed chunks. Answers with citations arrive in v0.4.</CardDescription>
-      <form onSubmit={submit} className="mt-3 flex gap-2" role="search" aria-label="Search this knowledge base">
-        <input aria-label="Search query" className={fieldClass} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Ask about your documents" />
-        <Button type="submit" size="icon" aria-label="Search" disabled={search.isPending}><Search aria-hidden="true" className="h-4 w-4" /></Button>
+      <CardDescription>Try the retrieval the chat uses. Results show why each passage matched.</CardDescription>
+      <form onSubmit={submit} className="mt-3 space-y-2" role="search" aria-label="Search this knowledge base">
+        <div className="flex gap-2">
+          <input aria-label="Search query" className={fieldClass} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Ask about your documents" />
+          <Button type="submit" size="icon" aria-label="Search" disabled={search.isPending}><Search aria-hidden="true" className="h-4 w-4" /></Button>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="text-xs text-muted">Strategy
+            <select aria-label="Search strategy" className={cn(fieldClass, "mt-1")} value={strategy} onChange={(e) => setStrategy(e.target.value as Strategy | "")}>
+              <option value="">Knowledge-base default ({defaultLabel})</option>
+              {STRATEGIES.map((x) => <option key={x.value} value={x.value} disabled={x.value === "hybrid_rerank" && !kb?.rerank_model}>{x.label}</option>)}
+            </select>
+          </label>
+          <label className="text-xs text-muted">Only in document
+            <select aria-label="Search only in document" className={cn(fieldClass, "mt-1")} value={docFilter} onChange={(e) => setDocFilter(e.target.value)}>
+              <option value="">All documents</option>
+              {documents.map((d) => <option key={d.id} value={d.id}>{d.title}</option>)}
+            </select>
+          </label>
+        </div>
+        <input aria-label="Only under heading containing" className={fieldClass} value={heading} onChange={(e) => setHeading(e.target.value)} placeholder="Only under a heading containing… (optional)" />
       </form>
       {search.isError && <p role="alert" className="mt-2 text-xs text-bad">{search.error.message}</p>}
       {search.data && (
-        <ol className="mt-3 space-y-2" aria-label="Search results">
-          {search.data.data.length === 0 && <li className="text-xs text-muted">No indexed chunks yet.</li>}
-          {search.data.data.map((h) => (
-            <li key={h.id} className="rounded-lg border border-glass-border p-2 text-xs">
-              <p className="mb-1 flex justify-between gap-2 text-muted">
-                <span className="truncate">{h.title}{h.page_number ? ` · p.${h.page_number}` : ""}</span>
-                <span>{h.score.toFixed(3)}</span>
-              </p>
-              <p className="line-clamp-4 whitespace-pre-wrap">{h.content}</p>
-            </li>
-          ))}
-        </ol>
+        <>
+          <p className="mt-3 text-[11px] text-muted">
+            {STRATEGIES.find((x) => x.value === search.data.strategy)?.label} · {Object.entries(search.data.timings_ms).map(([k, v]) => `${k} ${v} ms`).join(" · ")}
+            {search.data.rerank_error && <span className="text-warn"> · reranking skipped ({search.data.rerank_error})</span>}
+          </p>
+          <ol className="mt-2 space-y-2" aria-label="Search results">
+            {search.data.data.length === 0 && <li className="text-xs text-muted">No matching passages.</li>}
+            {search.data.data.map((h) => (
+              <li key={h.id} className="rounded-lg border border-glass-border p-2 text-xs">
+                <p className="mb-1 flex justify-between gap-2 text-muted">
+                  <span className="truncate">{h.title}{h.page_number ? ` · p.${h.page_number}` : ""}</span>
+                  <span>{h.score.toFixed(3)}</span>
+                </p>
+                <p className="line-clamp-4 whitespace-pre-wrap">{h.content}</p>
+                <p className="mt-1 text-[11px] text-muted">{matchSummary(h)}</p>
+              </li>
+            ))}
+          </ol>
+        </>
       )}
     </Card>
+  );
+}
+
+function RetrievalSettings({ kb, onSaved }: { kb: KnowledgeBase; onSaved: () => Promise<unknown> }) {
+  const models = useQuery({ queryKey: ["models"], queryFn: fetchModels, staleTime: 30_000 });
+  const chatModels = (models.data?.data ?? []).filter((m) => m.capabilities.chat);
+  const embedModels = (models.data?.data ?? []).filter((m) => m.capabilities.embeddings);
+  const [form, setForm] = useState({
+    retrieval_strategy: kb.retrieval_strategy, vector_weight: String(kb.vector_weight), keyword_weight: String(kb.keyword_weight),
+    rerank_model: kb.rerank_model ?? "", rerank_method: kb.rerank_method, text_search_config: kb.text_search_config,
+    embedding_model: kb.embedding_model,
+  });
+  const [message, setMessage] = useState<string | null>(null);
+  const reindexes = form.embedding_model !== kb.embedding_model || form.text_search_config !== kb.text_search_config;
+  const save = useMutation({
+    mutationFn: async () => {
+      const body: Record<string, unknown> = {
+        retrieval_strategy: form.retrieval_strategy, vector_weight: Number(form.vector_weight), keyword_weight: Number(form.keyword_weight),
+        rerank_model: form.rerank_model || null, rerank_method: form.rerank_method,
+      };
+      if (form.text_search_config !== kb.text_search_config) body.text_search_config = form.text_search_config;
+      if (form.embedding_model !== kb.embedding_model) body.embedding_model = form.embedding_model;
+      return (await (await send(`/api/knowledge-bases/${kb.id}`, "PATCH", body)).json()) as { documents_requeued: number };
+    },
+    onSuccess: async (r) => {
+      setMessage(r.documents_requeued ? `Saved. Re-indexing ${r.documents_requeued} document${r.documents_requeued === 1 ? "" : "s"}.` : "Saved.");
+      await onSaved();
+    },
+    onError: (e: Error) => setMessage(e.message),
+  });
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (reindexes && !window.confirm("Changing the embedding model or language re-indexes every document in this knowledge base. Continue?")) return;
+    save.mutate();
+  }
+
+  return (
+    <details className="glass rounded-2xl p-5 text-sm">
+      <summary className="cursor-pointer font-semibold">Retrieval settings</summary>
+      <form onSubmit={submit} className="mt-3 space-y-3" aria-label="Retrieval settings">
+        <label className="block text-xs text-muted">Default strategy
+          <select className={cn(fieldClass, "mt-1")} value={form.retrieval_strategy} onChange={(e) => setForm({ ...form, retrieval_strategy: e.target.value as Strategy })}>
+            {STRATEGIES.map((x) => <option key={x.value} value={x.value}>{x.label}: {x.hint}</option>)}
+          </select>
+        </label>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="block text-xs text-muted">Semantic weight
+            <input type="number" min={0} max={10} step={0.1} required className={cn(fieldClass, "mt-1")} value={form.vector_weight} onChange={(e) => setForm({ ...form, vector_weight: e.target.value })} />
+          </label>
+          <label className="block text-xs text-muted">Keyword weight
+            <input type="number" min={0} max={10} step={0.1} required className={cn(fieldClass, "mt-1")} value={form.keyword_weight} onChange={(e) => setForm({ ...form, keyword_weight: e.target.value })} />
+          </label>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="block text-xs text-muted">Reranker
+            <select className={cn(fieldClass, "mt-1")} value={form.rerank_model} onChange={(e) => setForm({ ...form, rerank_model: e.target.value })}>
+              <option value="">None</option>
+              {form.rerank_model && !chatModels.some((m) => m.id === form.rerank_model) && <option value={form.rerank_model}>{form.rerank_model}</option>}
+              {chatModels.map((m) => <option key={m.id} value={m.id}>{m.id}</option>)}
+            </select>
+          </label>
+          <label className="block text-xs text-muted">Rerank method
+            <select className={cn(fieldClass, "mt-1")} value={form.rerank_method} onChange={(e) => setForm({ ...form, rerank_method: e.target.value as "llm" | "api" })}>
+              <option value="llm">Chat model as judge</option>
+              <option value="api">Cross-encoder /rerank API</option>
+            </select>
+          </label>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="block text-xs text-muted">Keyword language
+            <select className={cn(fieldClass, "mt-1")} value={form.text_search_config} onChange={(e) => setForm({ ...form, text_search_config: e.target.value as SearchLanguage })}>
+              {SEARCH_LANGUAGES.map((l) => <option key={l} value={l}>{l}</option>)}
+            </select>
+          </label>
+          <label className="block text-xs text-muted">Embedding model
+            <select className={cn(fieldClass, "mt-1")} value={form.embedding_model} onChange={(e) => setForm({ ...form, embedding_model: e.target.value })}>
+              {!embedModels.some((m) => m.id === kb.embedding_model) && <option value={kb.embedding_model}>{kb.embedding_model}</option>}
+              {embedModels.map((m) => <option key={m.id} value={m.id}>{m.id}</option>)}
+            </select>
+          </label>
+        </div>
+        {reindexes && <p className="text-xs text-warn">Saving re-indexes every document; until each finishes, it is missing from semantic search.</p>}
+        {message && <p role="status" className="text-xs text-muted">{message}</p>}
+        <Button type="submit" size="sm" disabled={save.isPending}>{save.isPending ? "Saving…" : "Save settings"}</Button>
+      </form>
+    </details>
   );
 }

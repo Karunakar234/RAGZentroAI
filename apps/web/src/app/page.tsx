@@ -18,7 +18,7 @@ export default function HomePage() {
   return (
     <div className="space-y-6">
       <section>
-        <Badge tone="accent">Release {CURRENT_RELEASE} · Conversational RAG with citations</Badge>
+        <Badge tone="accent">Release {CURRENT_RELEASE} · Hybrid retrieval &amp; reranking</Badge>
         <h1 className="mt-3 text-3xl font-semibold tracking-tight md:text-4xl">
           One Platform.{" "}
           <span className="bg-gradient-to-r from-accent to-accent-2 bg-clip-text text-transparent">Unlimited AI Intelligence.</span>

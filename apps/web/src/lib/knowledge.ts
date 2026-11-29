@@ -10,6 +10,12 @@ export interface KnowledgeBase {
   embedding_dimensions: number;
   chunk_size: number;
   chunk_overlap: number;
+  text_search_config: SearchLanguage;
+  retrieval_strategy: Strategy;
+  vector_weight: number;
+  keyword_weight: number;
+  rerank_model: string | null;
+  rerank_method: "llm" | "api";
   document_count: number;
   chunk_count: number;
   created_at: string;
@@ -68,6 +74,25 @@ export interface ChunkRow {
   document_version: number;
 }
 
+export type Strategy = "vector" | "keyword" | "hybrid" | "hybrid_rerank";
+export type SearchLanguage = "simple" | "english" | "spanish" | "french" | "german" | "italian" | "portuguese" | "dutch" | "russian";
+
+export const STRATEGIES: { value: Strategy; label: string; hint: string }[] = [
+  { value: "hybrid", label: "Hybrid", hint: "keyword + semantic, fused by rank" },
+  { value: "vector", label: "Semantic", hint: "embedding similarity only" },
+  { value: "keyword", label: "Keyword", hint: "full-text match with stemming" },
+  { value: "hybrid_rerank", label: "Hybrid + rerank", hint: "hybrid, then a reranker reorders the top results" },
+];
+export const SEARCH_LANGUAGES: SearchLanguage[] = ["english", "simple", "spanish", "french", "german", "italian", "portuguese", "dutch", "russian"];
+
+export interface SearchFilters {
+  document_ids?: string[];
+  mime_types?: string[];
+  heading?: string;
+  created_after?: string;
+  created_before?: string;
+}
+
 export interface SearchHit {
   id: string;
   chunk_index: number;
@@ -77,6 +102,39 @@ export interface SearchHit {
   document_id: string;
   title: string;
   score: number;
+  vector_score: number | null;
+  keyword_score: number | null;
+  keyword_coverage: number | null;
+  vector_rank: number | null;
+  keyword_rank: number | null;
+  rerank_score?: number | null;
+}
+
+export interface SearchResult {
+  query: string;
+  strategy: Strategy;
+  timings_ms: Record<string, number>;
+  rerank_error: string | null;
+  data: SearchHit[];
+}
+
+/** Why a hit matched, in a few words (for the search preview). */
+export function matchSummary(h: SearchHit): string {
+  const parts: string[] = [];
+  if (h.vector_rank) parts.push(`semantic #${h.vector_rank} (${(h.vector_score ?? 0).toFixed(2)})`);
+  if (h.keyword_rank) parts.push(`keyword #${h.keyword_rank} (${Math.round((h.keyword_coverage ?? 0) * 100)}% of terms)`);
+  if (h.rerank_score != null) parts.push(`rerank ${h.rerank_score.toFixed(2)}`);
+  return parts.join(" · ");
+}
+
+export function cleanFilters(f: SearchFilters): SearchFilters {
+  const out: SearchFilters = {};
+  if (f.document_ids?.length) out.document_ids = f.document_ids;
+  if (f.mime_types?.length) out.mime_types = f.mime_types;
+  if (f.heading?.trim()) out.heading = f.heading.trim();
+  if (f.created_after) out.created_after = f.created_after;
+  if (f.created_before) out.created_before = f.created_before;
+  return out;
 }
 
 export const ACCEPTED_EXTENSIONS = [".pdf", ".docx", ".md", ".markdown", ".html", ".htm", ".txt"];
@@ -162,7 +220,7 @@ export async function getJson<T>(url: string): Promise<T> {
   return (await res.json()) as T;
 }
 
-export async function send(url: string, method: "POST" | "DELETE", body?: unknown): Promise<Response> {
+export async function send(url: string, method: "POST" | "PATCH" | "DELETE", body?: unknown): Promise<Response> {
   const res = await fetch(url, {
     method,
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },

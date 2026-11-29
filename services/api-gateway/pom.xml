@@ -13,7 +13,7 @@
 
     <groupId>ai.ragzentro</groupId>
     <artifactId>api-gateway</artifactId>
-    <version>0.4.0</version>
+    <version>0.5.0</version>
     <name>RAGZentro AI · API Gateway</name>
     <description>Enterprise application services: auth, tenancy, orchestration of the AI engine</description>
 

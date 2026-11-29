@@ -7,6 +7,7 @@ const DOC_ID = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 const KB = {
   id: KB_ID, name: "Product docs", description: "Manuals and FAQs", embedding_model: "ollama/nomic-embed-text",
   embedding_dimensions: 768, chunk_size: 1000, chunk_overlap: 150, document_count: 1, chunk_count: 2,
+  text_search_config: "english", retrieval_strategy: "hybrid", vector_weight: 1, keyword_weight: 1, rerank_model: null, rerank_method: "llm",
   created_at: "2026-11-28T00:00:00Z", updated_at: "2026-11-28T00:00:00Z",
 };
 
@@ -30,7 +31,8 @@ async function mockApi(page: Page) {
   await page.route("**/api/models", (r) => r.fulfill({ json: MODELS }));
   await page.route("**/api/knowledge-bases", (r) =>
     r.request().method() === "GET" ? r.fulfill({ json: { data: [KB] } }) : r.fulfill({ status: 201, json: KB }));
-  await page.route(`**/api/knowledge-bases/${KB_ID}`, (r) => r.fulfill({ json: KB }));
+  await page.route(`**/api/knowledge-bases/${KB_ID}`, (r) =>
+    r.request().method() === "PATCH" ? r.fulfill({ json: { ...KB, ...r.request().postDataJSON(), documents_requeued: 1 } }) : r.fulfill({ json: KB }));
   await page.route(`**/api/documents/${DOC_ID}`, (r) => r.fulfill({
     json: { ...doc(), versions: [{ version: 1, content_sha256: "ab", size_bytes: 2048, mime_type: "text/markdown", created_at: "2026-11-28T00:00:00Z" }],
       jobs: [{ id: "j1", document_version: 1, status: "succeeded", stage: "storing", progress: 100, attempts: 1, max_attempts: 3,
@@ -40,9 +42,11 @@ async function mockApi(page: Page) {
     { chunk_index: 0, content: "Refunds are issued within 30 days.", page_number: null, metadata: { headings: ["Guide", "Refunds"] }, token_count: 8, document_version: 1 },
     { chunk_index: 1, content: "Passwords are hashed with argon2.", page_number: null, metadata: { headings: ["Guide", "Security"] }, token_count: 7, document_version: 1 },
   ] } }));
-  await page.route(`**/api/knowledge-bases/${KB_ID}/search`, (r) => r.fulfill({ json: { query: "refund", data: [
-    { id: "c1", chunk_index: 0, content: "Refunds are issued within 30 days.", page_number: null, metadata: {}, document_id: DOC_ID, title: "guide.md", score: 0.8123 },
-  ] } }));
+  await page.route(`**/api/knowledge-bases/${KB_ID}/search`, (r) => r.fulfill({ json: {
+    query: "refund", strategy: "hybrid", timings_ms: { embed: 12, vector: 3, keyword: 2 }, rerank_error: null, data: [
+      { id: "c1", chunk_index: 0, content: "Refunds are issued within 30 days.", page_number: null, metadata: {}, document_id: DOC_ID,
+        title: "guide.md", score: 0.8123, vector_score: 0.71, keyword_score: 0.2, keyword_coverage: 1, vector_rank: 1, keyword_rank: 1 },
+    ] } }));
 }
 
 test("knowledge page lists knowledge bases and offers only embedding models", async ({ page }) => {
@@ -124,4 +128,43 @@ test("unsupported files are rejected in the browser with a clear message", async
 test("real backend path: gateway down is reported on the knowledge page", async ({ page }) => {
   await page.goto("/knowledge");
   await expect(page.getByText(/could not be reached/).first()).toBeVisible();
+});
+
+test("search preview sends the chosen strategy and filters and explains matches", async ({ page }) => {
+  await mockApi(page);
+  await page.route(`**/api/knowledge-bases/${KB_ID}/documents`, (r) => r.fulfill({ json: { data: [doc()] } }));
+  let body: Record<string, unknown> | null = null;
+  await page.route(`**/api/knowledge-bases/${KB_ID}/search`, (r) => {
+    body = r.request().postDataJSON() as Record<string, unknown>;
+    return r.fulfill({ json: { query: "refund", strategy: "keyword", timings_ms: { keyword: 2 }, rerank_error: null, data: [
+      { id: "c1", chunk_index: 0, content: "Refunds are issued within 30 days.", page_number: null, metadata: {}, document_id: DOC_ID,
+        title: "guide.md", score: 0.0164, vector_score: null, keyword_score: 0.2, keyword_coverage: 0.5, vector_rank: null, keyword_rank: 1 },
+    ] } });
+  });
+  await page.goto(`/knowledge/${KB_ID}`);
+  await expect(page.getByRole("button", { name: /guide\.md/ })).toBeVisible();
+  await page.getByLabel("Search strategy").selectOption("keyword");
+  await page.getByLabel("Search only in document").selectOption(DOC_ID);
+  await page.getByLabel("Only under heading containing").fill("Refunds");
+  await page.getByLabel("Search query").fill("refund");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(page.getByText("keyword #1 (50% of terms)")).toBeVisible();
+  expect(body).toEqual({ query: "refund", k: 5, strategy: "keyword", filters: { document_ids: [DOC_ID], heading: "Refunds" } });
+  await expect(page.getByLabel("Search strategy").locator("option[value=hybrid_rerank]")).toBeDisabled(); // no rerank model set
+});
+
+test("retrieval settings save, and changing the language asks before re-indexing", async ({ page }) => {
+  await mockApi(page);
+  await page.route(`**/api/knowledge-bases/${KB_ID}/documents`, (r) => r.fulfill({ json: { data: [doc()] } }));
+  let patch: Record<string, unknown> | null = null;
+  page.on("request", (req) => { if (req.method() === "PATCH") patch = req.postDataJSON() as Record<string, unknown>; });
+  await page.goto(`/knowledge/${KB_ID}`);
+  await page.getByText("Retrieval settings").click();
+  await page.getByLabel("Keyword weight").fill("2");
+  await page.getByLabel("Keyword language").selectOption("simple");
+  await expect(page.getByText(/re-indexes every document/)).toBeVisible();
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect(page.getByText("Saved. Re-indexing 1 document.")).toBeVisible();
+  expect(patch).toMatchObject({ keyword_weight: 2, text_search_config: "simple", retrieval_strategy: "hybrid", rerank_model: null });
 });

@@ -7,7 +7,8 @@ const DOC_ID = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 
 const KB = {
   id: KB_ID, name: "Store policies", description: null, embedding_model: "ollama/all-minilm", embedding_dimensions: 384,
-  chunk_size: 1000, chunk_overlap: 150, document_count: 1, chunk_count: 2, created_at: "2026-11-28T00:00:00Z", updated_at: "2026-11-28T00:00:00Z",
+  chunk_size: 1000, chunk_overlap: 150, document_count: 1, chunk_count: 2, text_search_config: "english",
+  retrieval_strategy: "hybrid", vector_weight: 1, keyword_weight: 1, rerank_model: null, rerank_method: "llm", created_at: "2026-11-28T00:00:00Z", updated_at: "2026-11-28T00:00:00Z",
 };
 const MODELS = {
   data: [{ id: "ollama/qwen3:8b", provider: "ollama", name: "qwen3:8b", local: true, context_length: 40960,
@@ -28,6 +29,7 @@ async function mockApi(page: Page, conversations: unknown[] = []) {
   await page.route("**/api/models", (r) => r.fulfill({ json: MODELS }));
   await page.route("**/api/knowledge-bases", (r) => r.fulfill({ json: { data: [KB] } }));
   await page.route("**/api/conversations?**", (r) => r.fulfill({ json: { data: conversations } }));
+  await page.route(`**/api/knowledge-bases/${KB_ID}/documents`, (r) => r.fulfill({ json: { data: [] } }));
 }
 
 test("grounded answer streams with clickable citations and the request carries the chosen model", async ({ page }) => {
@@ -122,4 +124,24 @@ test("model errors are reported in the turn", async ({ page }) => {
 test("real backend path: gateway down is reported on the chat page", async ({ page }) => {
   await page.goto("/chat");
   await expect(page.getByText(/could not be reached/).first()).toBeVisible();
+});
+
+test("chat sends a chosen retrieval strategy", async ({ page }) => {
+  await mockApi(page);
+  let sent: Record<string, unknown> | null = null;
+  await page.route(`**/api/knowledge-bases/${KB_ID}/chat`, (r) => {
+    sent = r.request().postDataJSON() as Record<string, unknown>;
+    return r.fulfill({ headers: { "Content-Type": "text/event-stream" }, body: sse([
+      ["retrieval", { conversation_id: CONV_ID, user_message_id: "u1", standalone_query: "x", sources: [], strategy: "keyword" }],
+      ["delta", { content: "I couldn't find enough information in this knowledge base to answer that." }],
+      ["done", { status: "insufficient_evidence", citations: [], message_id: "m1", model_called: false }],
+    ]) });
+  });
+  await page.goto("/chat");
+  await page.getByText("Retrieval", { exact: true }).click();
+  await page.getByLabel("Strategy").selectOption("keyword");
+  await page.getByLabel("Question", { exact: true }).fill("refund?");
+  await page.getByRole("button", { name: "Send question" }).click();
+  await expect(page.getByText("Not enough evidence")).toBeVisible();
+  expect(sent).toMatchObject({ message: "refund?", strategy: "keyword" });
 });

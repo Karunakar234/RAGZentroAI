@@ -11,7 +11,7 @@ import { fetchModels } from "@/components/playground";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
-import { getJson, send } from "@/lib/knowledge";
+import { type DocumentRow, getJson, send, STRATEGIES, type Strategy } from "@/lib/knowledge";
 import { describeError, readProblem } from "@/lib/models";
 import {
   type Citation, citationLabel, type Conversation, type ConversationDetail, segmentAnswer, type Turn, turnsFromMessages,
@@ -28,6 +28,8 @@ export function ChatWorkspace() {
 
   const [kbId, setKbId] = useState<string>(params.get("kb") ?? "");
   const [model, setModel] = useState("");
+  const [strategy, setStrategy] = useState<Strategy | "">("");
+  const [docFilter, setDocFilter] = useState("");
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState("");
@@ -39,6 +41,12 @@ export function ChatWorkspace() {
   const activeKb = kbId || kbs.data?.[0]?.id || "";
   const activeModel = model || chatModels[0]?.id || "";
   const kb = kbs.data?.find((k) => k.id === activeKb);
+
+  const documents = useQuery({
+    queryKey: ["documents", activeKb],
+    queryFn: () => getJson<{ data: DocumentRow[] }>(`/api/knowledge-bases/${activeKb}/documents`).then((r) => r.data),
+    enabled: Boolean(activeKb),
+  });
 
   const conversations = useQuery({
     queryKey: ["conversations", activeKb],
@@ -89,7 +97,10 @@ export function ChatWorkspace() {
       const res = await fetch(`/api/knowledge-bases/${activeKb}/chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: question, model: activeModel, conversation_id: conversationId }),
+        body: JSON.stringify({
+          message: question, model: activeModel, conversation_id: conversationId,
+          ...(strategy ? { strategy } : {}), ...(docFilter ? { filters: { document_ids: [docFilter] } } : {}),
+        }),
         signal: controller.signal,
       });
       if (!res.ok || !res.body) {
@@ -137,7 +148,7 @@ export function ChatWorkspace() {
         <label className="block text-xs font-medium text-muted">
           Knowledge base
           <select className={cn(fieldClass, "mt-1")} value={activeKb} disabled={busy}
-            onChange={(e) => { setKbId(e.target.value); newChat(); }}>
+            onChange={(e) => { setKbId(e.target.value); setDocFilter(""); newChat(); }}>
             {(kbs.data ?? []).map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
           </select>
         </label>
@@ -148,6 +159,21 @@ export function ChatWorkspace() {
             {chatModels.map((m) => <option key={m.id} value={m.id}>{m.id}</option>)}
           </select>
         </label>
+        <details className="text-xs text-muted">
+          <summary className="cursor-pointer">Retrieval</summary>
+          <label className="mt-2 block">Strategy
+            <select className={cn(fieldClass, "mt-1")} value={strategy} disabled={busy} onChange={(e) => setStrategy(e.target.value as Strategy | "")}>
+              <option value="">Knowledge-base default</option>
+              {STRATEGIES.map((x) => <option key={x.value} value={x.value} disabled={x.value === "hybrid_rerank" && !kb?.rerank_model}>{x.label}</option>)}
+            </select>
+          </label>
+          <label className="mt-2 block">Only in document
+            <select className={cn(fieldClass, "mt-1")} value={docFilter} disabled={busy} onChange={(e) => setDocFilter(e.target.value)}>
+              <option value="">All documents</option>
+              {(documents.data ?? []).map((d) => <option key={d.id} value={d.id}>{d.title}</option>)}
+            </select>
+          </label>
+        </details>
         <Button variant="outline" size="sm" className="w-full" onClick={newChat} disabled={busy}>
           <MessageSquarePlus aria-hidden="true" className="h-4 w-4" /> New chat
         </Button>

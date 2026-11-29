@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -162,6 +163,11 @@ class KnowledgeProxyTest {
             .andExpect(status().isOk());
         assertThat(new String(BODY.get("body"), StandardCharsets.UTF_8)).isEqualTo("{\"name\":\"Docs\"}");
         mvc.perform(get("/api/v1/knowledge-bases/" + KB).header("Authorization", auth())).andExpect(status().isOk());
+        mvc.perform(patch("/api/v1/knowledge-bases/" + KB).header("Authorization", auth())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"retrieval_strategy\":\"keyword\"}"))
+            .andExpect(status().isOk());
+        assertThat(LAST.get("method")).isEqualTo("PATCH");
+        assertThat(new String(BODY.get("body"), StandardCharsets.UTF_8)).isEqualTo("{\"retrieval_strategy\":\"keyword\"}");
         mvc.perform(get("/api/v1/knowledge-bases/" + KB + "/documents").header("Authorization", auth()))
             .andExpect(status().isOk());
         assertThat(LAST.get("uri")).isEqualTo("/v1/knowledge-bases/" + KB + "/documents");
@@ -184,6 +190,9 @@ class KnowledgeProxyTest {
     @Test
     void validatesIdsAndPaging() throws Exception {
         mvc.perform(get("/api/v1/documents/not-a-uuid").header("Authorization", auth())).andExpect(status().isBadRequest());
+        mvc.perform(patch("/api/v1/knowledge-bases/not-a-uuid").header("Authorization", auth())
+                .contentType(MediaType.APPLICATION_JSON).content("{}"))
+            .andExpect(status().isBadRequest());
         mvc.perform(get("/api/v1/documents/" + KB + "/chunks?limit=500").header("Authorization", auth()))
             .andExpect(status().isBadRequest());
         mvc.perform(get("/api/v1/documents/" + KB + "/chunks?offset=-1").header("Authorization", auth()))
