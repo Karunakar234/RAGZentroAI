@@ -19,7 +19,7 @@ EVIDENCE_CHARS = 2000
 
 class SearchInput(BaseModel):
     query: str = Field(min_length=2, max_length=500)
-    strategy: str | None = Field(default=None, pattern="^(vector|keyword|hybrid|hybrid_rerank)$")
+    strategy: str | None = Field(default=None, pattern="^(vector|keyword|hybrid|hybrid_rerank|graph)$")
     k: int = Field(default=4, ge=1, le=8)
 
 

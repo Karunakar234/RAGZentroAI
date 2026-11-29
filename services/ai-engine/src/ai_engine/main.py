@@ -24,6 +24,11 @@ from ai_engine.agents.tools import Tool
 from ai_engine.config import Settings, get_settings
 from ai_engine.corrective.web import SearxngSearch
 from ai_engine.db import Database
+from ai_engine.graph.api import GraphContext, build_graph_router
+from ai_engine.graph.communities import CommunityBuilder
+from ai_engine.graph.extract import Extractor
+from ai_engine.graph.retrieve import GraphRetriever
+from ai_engine.graph.store import GraphStore
 from ai_engine.health import CheckResult, HealthCheck, database_check, ollama_check, run_checks
 from ai_engine.ingestion.api import IngestionContext, build_ingestion_router
 from ai_engine.ingestion.storage import LocalObjectStore
@@ -130,9 +135,11 @@ def create_app(
             app.state.ingestion = None
             app.state.rag = None
             app.state.agents = None
+            app.state.graph = None
             if db is not None:
                 ingestion_store = IngestionStore(db)
-                retriever = Retriever(RetrievalStore(db), app.state.llm.service)
+                graph_store = GraphStore(db)
+                retriever = Retriever(RetrievalStore(db), app.state.llm.service, GraphRetriever(graph_store))
                 worker = IngestionWorker(
                     ingestion_store,
                     objects := LocalObjectStore(Path(settings.storage_dir)),
@@ -143,6 +150,8 @@ def create_app(
                     backoff_seconds=settings.ingestion_backoff_seconds,
                     extraction_timeout=settings.extraction_timeout_seconds,
                     batch_size=settings.embed_batch_size,
+                    extractor=Extractor(app.state.llm.service, settings.graph_extraction_concurrency),
+                    graph_max_chunks=settings.graph_max_chunks,
                 )
                 app.state.ingestion = IngestionContext(
                     store=ingestion_store,
@@ -160,9 +169,14 @@ def create_app(
                     else None
                 )
                 app.state.rag = RagContext(
-                    service=RagService(retriever, conversations, app.state.llm.service, web=web),
+                    service=RagService(
+                        retriever, conversations, app.state.llm.service, web=web, graph=graph_store
+                    ),
                     conversations=conversations,
                     ingestion=ingestion_store,
+                )
+                app.state.graph = GraphContext(
+                    graph_store, CommunityBuilder(graph_store, app.state.llm.service), ingestion_store
                 )
                 agent_store = AgentStore(db)
                 app.state.agents = AgentContext(
@@ -254,6 +268,7 @@ def create_app(
     app.include_router(build_ingestion_router(require_internal_token))
     app.include_router(build_rag_router(require_internal_token))
     app.include_router(build_agent_router(require_internal_token))
+    app.include_router(build_graph_router(require_internal_token))
     return app
 
 

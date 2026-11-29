@@ -3,7 +3,10 @@
 Each loop: claim one queued job (cross-tenant claim via the V4 SECURITY DEFINER function), then
 do all work inside that job's tenant scope:
 
-    extracting (10%) -> chunking (20%) -> embedding (20..90%, per batch) -> storing (100%)
+    extracting (10%) -> chunking (20%) -> embedding (20..90%, per batch) -> [graph (92%)] -> storing (100%)
+
+The optional graph stage extracts entities and relations per chunk (v0.9) when the knowledge base has a
+graph model; its facts are stored in the same transaction as the chunks.
 
 Failures:
 - ExtractionError / unsupported input / dimension mismatch: PERMANENT, so fail immediately.
@@ -21,6 +24,7 @@ import time
 from typing import Any
 from uuid import UUID
 
+from ai_engine.graph.extract import ChunkFacts, Extractor
 from ai_engine.ingestion.chunker import chunk_sections
 from ai_engine.ingestion.detect import EXTENSIONS, Kind
 from ai_engine.ingestion.extract import ExtractionError, extract
@@ -61,6 +65,8 @@ class IngestionWorker:
         backoff_seconds: float = 30.0,
         extraction_timeout: float = 120.0,
         batch_size: int = 32,
+        extractor: Extractor | None = None,
+        graph_max_chunks: int = 200,
     ) -> None:
         self.store = store
         self.objects = objects
@@ -71,6 +77,8 @@ class IngestionWorker:
         self.backoff_seconds = backoff_seconds
         self.extraction_timeout = extraction_timeout
         self.batch_size = batch_size
+        self.extractor = extractor
+        self.graph_max_chunks = graph_max_chunks
         self.name = f"{socket.gethostname()}:{os.getpid()}"
         self._wake = asyncio.Event()
         self._tasks: list[asyncio.Task[None]] = []
@@ -192,5 +200,19 @@ class IngestionWorker:
                 "embedding_dimension_mismatch", "The embedding model returned vectors of an unexpected size."
             )
 
+        facts: list[ChunkFacts | None] | None = None
+        graph_status = "off"
+        if ctx.get("graph_model") and self.extractor is not None:
+            # best effort: a failed extraction never fails indexing; it is reported per document
+            await self.store.update_progress(org, job_id, "graph", 92)
+            facts = await self.extractor.many(
+                org,
+                ctx["graph_model"],
+                [c.content for c in chunks[: self.graph_max_chunks]],
+                ctx["correlation_id"] or "",
+            )
+            ok = sum(1 for f in facts if f is not None)
+            graph_status = "failed" if ok == 0 else "extracted" if ok == len(chunks) else "partial"
+
         await self.store.update_progress(org, job_id, "storing", 95)
-        await self.store.complete(org, ctx, chunks, vectors)
+        await self.store.complete(org, ctx, chunks, vectors, facts, graph_status)

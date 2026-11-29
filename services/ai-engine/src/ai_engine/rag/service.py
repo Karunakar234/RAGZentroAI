@@ -23,6 +23,7 @@ from uuid import UUID
 from ai_engine.corrective.grading import Grader
 from ai_engine.corrective.verify import verify
 from ai_engine.corrective.web import SearxngSearch, WebSearchError
+from ai_engine.graph.store import GraphStore
 from ai_engine.llm.errors import ProviderError
 from ai_engine.llm.service import ModelService, sse
 from ai_engine.llm.types import ChatMessage, ChatRequest
@@ -88,12 +89,14 @@ class RagService:
         conversations: ConversationStore,
         models: ModelService,
         web: SearxngSearch | None = None,
+        graph: GraphStore | None = None,
     ) -> None:
         self.retriever = retriever
         self.conversations = conversations
         self.models = models
         self.planner = Planner(models)
         self.web = web
+        self.graph = graph
 
     async def _standalone(self, org: UUID, turn: ChatTurn, history: list[dict[str, str]], cid: str) -> str:
         if not history:
@@ -144,6 +147,30 @@ class RagService:
     ) -> tuple[list[Source], dict[str, Any]]:
         """Retrieve, then (corrective mode) grade, retry and fall back. Every step is recorded."""
         started = time.perf_counter()
+        if plan.intent == "global" and self.graph is not None:
+            topics = await self._topic_sources(org, turn)
+            if topics:
+                info: dict[str, Any] = {
+                    "strategy": "topics",
+                    "timings_ms": {"total": int((time.perf_counter() - started) * 1000)},
+                    "rerank_error": None,
+                    "searches": 0,
+                    "knowledge_bases": [
+                        {"id": str(kb["id"]), "name": kb["name"]}
+                        for kb in [turn.knowledge_base, *turn.extra_knowledge_bases]
+                    ],
+                    "corrective": {
+                        "mode": "off",
+                        "attempts": [],
+                        "dropped": [],
+                        "uncovered": [],
+                        "web": None,
+                        "model_calls": 0,
+                        "ms": 0,
+                    },
+                }
+                return topics, info
+            plan.reason += "; no topic summaries yet (build them in the Graph Explorer), so a normal search"
         hits, info = await self._search(org, turn, plan, plan.queries, cid)
         trace: dict[str, Any] = {
             "mode": turn.corrective,
@@ -220,6 +247,7 @@ class RagService:
                 knowledge_base_id=h.get("knowledge_base_id"),
                 knowledge_base_name=h.get("knowledge_base_name") if len(kbs) > 1 else None,
                 grade=h.get("grade"),
+                graph_facts=list(h.get("graph_facts") or []),
             )
             for i, h in enumerate(hits, start=1)
         ]
@@ -230,6 +258,45 @@ class RagService:
         info["knowledge_bases"] = [{"id": str(kb["id"]), "name": kb["name"]} for kb in kbs]
         info["corrective"] = trace
         return sources, info
+
+    async def _topic_sources(self, org: UUID, turn: ChatTurn) -> list[Source]:
+        """Community summaries of the knowledge base(s), each citing the passages it was written from."""
+        assert self.graph is not None
+        sources: list[Source] = []
+        for kb in [turn.knowledge_base, *turn.extra_knowledge_bases]:
+            for c in await self.graph.communities(org, kb["id"]):
+                texts = await self.graph.chunk_texts(org, list(c["chunk_ids"]))
+                evidence = [
+                    {
+                        "chunk_id": str(t["id"]),
+                        "document_id": str(t["document_id"]),
+                        "title": t["title"],
+                        "chunk_index": t["chunk_index"],
+                        "page": t["page_number"],
+                    }
+                    for cid in c["chunk_ids"]
+                    if (t := texts.get(cid))
+                ]
+                sources.append(
+                    Source(
+                        id=f"S{len(sources) + 1}",
+                        chunk_id="",
+                        document_id="",
+                        document_version=0,
+                        title=f"Topic: {c['title']}",
+                        chunk_index=0,
+                        page=None,
+                        headings=[],
+                        content=c["summary"],
+                        score=1.0,
+                        knowledge_base_id=str(kb["id"]),
+                        kind="topic",
+                        knowledge_base_name=kb["name"] if turn.extra_knowledge_bases else None,
+                        grade=f"topic summary written from {len(evidence)} passage(s)",
+                        evidence=evidence,
+                    )
+                )
+        return fit_sources(sources, turn.context_budget_tokens)
 
     @staticmethod
     def _uncovered(plan: QueryPlan, hits: list[dict[str, Any]], min_score: float) -> list[str]:

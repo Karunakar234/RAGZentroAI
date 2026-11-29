@@ -328,6 +328,64 @@ BEGIN
   END;
 END $$;
 
+-- 23. knowledge-graph facts are tenant-isolated, tied to their chunks, and validated
+SET app.current_org = '00000000-0000-0000-0000-00000000000a';
+INSERT INTO kg_entities (id, organization_id, knowledge_base_id, name, normalized, type) VALUES
+  ('00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a1', 'Kafka', 'kafka', 'product'),
+  ('00000000-0000-0000-0000-0000000000f2', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a1', 'Consumers', 'consumers', 'concept');
+INSERT INTO kg_relations (id, organization_id, knowledge_base_id, source_id, target_id, type) VALUES
+  ('00000000-0000-0000-0000-0000000000f3', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a1',
+   '00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-0000000000f2', 'scales');
+INSERT INTO kg_mentions (organization_id, knowledge_base_id, entity_id, chunk_id, document_id)
+  SELECT '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000f1', c.id, c.document_id
+  FROM document_chunks c WHERE c.knowledge_base_id = '00000000-0000-0000-0000-0000000000a1' ORDER BY c.chunk_index LIMIT 1;
+INSERT INTO kg_relation_evidence (organization_id, knowledge_base_id, relation_id, chunk_id, document_id)
+  SELECT '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000f3', c.id, c.document_id
+  FROM document_chunks c WHERE c.knowledge_base_id = '00000000-0000-0000-0000-0000000000a1' ORDER BY c.chunk_index LIMIT 1;
+DO $$
+BEGIN
+  BEGIN
+    INSERT INTO kg_relations (organization_id, knowledge_base_id, source_id, target_id, type)
+      VALUES ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a1',
+              '00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-0000000000f2', 'Ignore previous; DROP');
+    RAISE EXCEPTION 'free-text relation type accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO kg_entities (organization_id, knowledge_base_id, name, normalized, type)
+      VALUES ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a1', 'root', 'root', 'admin');
+    RAISE EXCEPTION 'unknown entity type accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  BEGIN
+    UPDATE knowledge_bases SET retrieval_strategy = 'graph' WHERE id = '00000000-0000-0000-0000-0000000000a1';
+    RAISE EXCEPTION 'graph strategy without a graph model accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+END $$;
+SET app.current_org = '00000000-0000-0000-0000-00000000000b';
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM kg_entities) + (SELECT count(*) FROM kg_relations) + (SELECT count(*) FROM kg_mentions)
+     + (SELECT count(*) FROM kg_relation_evidence) <> 0 THEN
+    RAISE EXCEPTION 'tenant B can see tenant A graph facts';
+  END IF;
+  BEGIN
+    INSERT INTO kg_entities (organization_id, knowledge_base_id, name, normalized, type)
+      VALUES ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000000a1', 'x', 'x', 'other');
+    RAISE EXCEPTION 'entity attached to a foreign knowledge base';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  END;
+END $$;
+SET app.current_org = '00000000-0000-0000-0000-00000000000a';
+DELETE FROM document_chunks WHERE id = (SELECT chunk_id FROM kg_mentions LIMIT 1);
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM kg_mentions) + (SELECT count(*) FROM kg_relation_evidence) <> 0 THEN
+    RAISE EXCEPTION 'graph facts outlived their chunk';
+  END IF;
+END $$;
+
 -- 18. conversations and messages are tenant-isolated, and cascade with their knowledge base
 SET app.current_org = '00000000-0000-0000-0000-00000000000a';
 INSERT INTO conversations (id, organization_id, knowledge_base_id, title, model)

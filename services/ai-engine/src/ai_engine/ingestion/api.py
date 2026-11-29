@@ -95,6 +95,8 @@ class KnowledgeBaseIn(RetrievalSettingsIn):
             raise ValueError("chunk_overlap must be less than half of chunk_size")
         if self.retrieval_strategy == "hybrid_rerank" and not self.rerank_model:
             raise ValueError("retrieval_strategy hybrid_rerank needs a rerank_model")
+        if self.retrieval_strategy == "graph" and not self.graph_model:
+            raise ValueError("retrieval_strategy graph needs a graph_model")
         return self
 
 
@@ -193,7 +195,7 @@ def build_ingestion_router(require_token: Any) -> APIRouter:
                 dimensions=dims,
                 chunk_size=body.chunk_size,
                 chunk_overlap=body.chunk_overlap,
-                settings=body.model_dump(include=set(RETRIEVAL_SETTINGS), exclude_none=True),
+                settings=body.model_dump(include={*RETRIEVAL_SETTINGS, "graph_model"}, exclude_none=True),
             )
         except DuplicateName:
             return problem(
@@ -416,7 +418,10 @@ def build_ingestion_router(require_token: Any) -> APIRouter:
             )
         ):
             return problem(
-                422, "Invalid value", "Only description and rerank_model can be cleared.", "invalid_request"
+                422,
+                "Invalid value",
+                "Only description, rerank_model and graph_model can be cleared.",
+                "invalid_request",
             )
         try:
             kb, requeued = await c.store.update_kb(org, kb_id, changes)
@@ -426,7 +431,8 @@ def build_ingestion_router(require_token: Any) -> APIRouter:
             return problem(
                 422,
                 "Invalid settings",
-                "These settings are inconsistent (for example hybrid_rerank without a rerank model).",
+                "These settings are inconsistent (for example hybrid_rerank without a rerank model, or the "
+                "graph strategy without a graph model).",
                 "invalid_request",
             )
         if kb is None:

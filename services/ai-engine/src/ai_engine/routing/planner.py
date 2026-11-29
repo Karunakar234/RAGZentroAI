@@ -38,7 +38,7 @@ REWRITES_OFF = "return []."
 @dataclass
 class QueryPlan:
     intent: str
-    mode: str  # "none" | "single" | "multi_query" | "decompose"
+    mode: str  # "none" | "single" | "multi_query" | "decompose" | "global"
     queries: list[str]  # queries[0] is always the question itself
     sub_questions: list[str] = field(default_factory=list)
     strategy: str | None = None  # None: knowledge-base default / request override
@@ -108,6 +108,9 @@ class Planner:
         rules = analyze(question)
         if rules.intent == "chitchat":
             return QueryPlan("chitchat", "none", [], reason=rules.reason)
+        if rules.intent == "global":
+            # answered from topic summaries when the knowledge base has them; otherwise a normal search
+            return QueryPlan("global", "global", [question], reason=rules.reason)
 
         strategy, keyword_weight, reason = None, None, rules.reason
         if rules.identifiers and not explicit_strategy:

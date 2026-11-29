@@ -1,0 +1,113 @@
+{
+ "description": "Two-hop questions: the answer is in a team document that never names the project; only the project document links them (owner team). Each document is one chunk.",
+ "questions": [
+  {
+   "question": "Who manages the team that owns Project Falcon?",
+   "answer": "Priya Nair",
+   "required": [
+    "project-falcon.md",
+    "team-data-platform.md"
+   ],
+   "hop_target": "team-data-platform.md"
+  },
+  {
+   "question": "In which city is the team that owns Project Falcon located?",
+   "answer": "Tampa",
+   "required": [
+    "project-falcon.md",
+    "team-data-platform.md"
+   ],
+   "hop_target": "team-data-platform.md"
+  },
+  {
+   "question": "Who manages the team that owns Project Heron?",
+   "answer": "Omar Haddad",
+   "required": [
+    "project-heron.md",
+    "team-payments.md"
+   ],
+   "hop_target": "team-payments.md"
+  },
+  {
+   "question": "In which city is the team that owns Project Heron located?",
+   "answer": "Austin",
+   "required": [
+    "project-heron.md",
+    "team-payments.md"
+   ],
+   "hop_target": "team-payments.md"
+  },
+  {
+   "question": "Who manages the team that owns Project Osprey?",
+   "answer": "Lena Fischer",
+   "required": [
+    "project-osprey.md",
+    "team-mobile.md"
+   ],
+   "hop_target": "team-mobile.md"
+  },
+  {
+   "question": "In which city is the team that owns Project Osprey located?",
+   "answer": "Berlin",
+   "required": [
+    "project-osprey.md",
+    "team-mobile.md"
+   ],
+   "hop_target": "team-mobile.md"
+  },
+  {
+   "question": "Who manages the team that owns Project Kestrel?",
+   "answer": "Kenji Sato",
+   "required": [
+    "project-kestrel.md",
+    "team-search.md"
+   ],
+   "hop_target": "team-search.md"
+  },
+  {
+   "question": "In which city is the team that owns Project Kestrel located?",
+   "answer": "Tokyo",
+   "required": [
+    "project-kestrel.md",
+    "team-search.md"
+   ],
+   "hop_target": "team-search.md"
+  },
+  {
+   "question": "Who manages the team that owns Project Condor?",
+   "answer": "Ana Costa",
+   "required": [
+    "project-condor.md",
+    "team-security.md"
+   ],
+   "hop_target": "team-security.md"
+  },
+  {
+   "question": "In which city is the team that owns Project Condor located?",
+   "answer": "Lisbon",
+   "required": [
+    "project-condor.md",
+    "team-security.md"
+   ],
+   "hop_target": "team-security.md"
+  },
+  {
+   "question": "Who manages the team that owns Project Merlin?",
+   "answer": "Marcus Reed",
+   "required": [
+    "project-merlin.md",
+    "team-growth.md"
+   ],
+   "hop_target": "team-growth.md"
+  },
+  {
+   "question": "In which city is the team that owns Project Merlin located?",
+   "answer": "Denver",
+   "required": [
+    "project-merlin.md",
+    "team-growth.md"
+   ],
+   "hop_target": "team-growth.md"
+  }
+ ]
+}

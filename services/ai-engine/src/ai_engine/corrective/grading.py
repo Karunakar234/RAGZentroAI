@@ -30,9 +30,14 @@ class Grade:
     reason: str
 
 
+STRONG_GRAPH = 0.8  # mentions a named entity, or states a relation one hop from it
+
+
 def score_grade(hit: dict[str, Any]) -> Grade | None:
     """A confident verdict from retrieval scores alone, or None when a closer look is needed."""
-    vs, kc = hit.get("vector_score"), hit.get("keyword_coverage")
+    vs, kc, gs = hit.get("vector_score"), hit.get("keyword_coverage"), hit.get("graph_score")
+    if gs is not None and gs >= STRONG_GRAPH:
+        return Grade("relevant", "score", "mentions an entity in the question or states a fact about it")
     if vs is not None and vs >= STRONG_VECTOR:
         return Grade("relevant", "score", f"semantic similarity {vs:.2f}")
     if kc is not None and kc >= STRONG_COVERAGE:

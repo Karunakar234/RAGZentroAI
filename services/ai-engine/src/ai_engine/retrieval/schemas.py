@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from ai_engine.llm.types import split_model_id
 from ai_engine.retrieval.store import SEARCH_CONFIGS, Filters
 
-StrategyName = Literal["vector", "keyword", "hybrid", "hybrid_rerank"]
+StrategyName = Literal["vector", "keyword", "hybrid", "hybrid_rerank", "graph"]
 SearchConfig = Literal[
     "simple", "english", "spanish", "french", "german", "italian", "portuguese", "dutch", "russian"
 ]
@@ -46,8 +46,10 @@ class RetrievalSettingsIn(BaseModel):
     keyword_weight: float | None = Field(default=None, ge=0, le=10)
     rerank_model: str | None = Field(default=None, min_length=3, max_length=200)
     rerank_method: Literal["llm", "api"] | None = None
+    # v0.9: chat model that extracts entities and relations while indexing (None: no knowledge graph)
+    graph_model: str | None = Field(default=None, min_length=3, max_length=200)
 
-    @field_validator("rerank_model")
+    @field_validator("rerank_model", "graph_model")
     @classmethod
     def _qualified(cls, v: str | None) -> str | None:
         if v is not None:

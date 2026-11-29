@@ -66,9 +66,11 @@ class Source:
     cited: bool = False
     knowledge_base_id: str | None = None
     knowledge_base_name: str | None = None
-    kind: str = "document"  # "document" | "web"
+    kind: str = "document"  # "document" | "web" | "topic" (a knowledge-graph community summary)
     url: str | None = None
     grade: str | None = None  # corrective grading verdict, e.g. "relevant (score: similarity 0.62)"
+    graph_facts: list[str] = field(default_factory=list)  # graph facts this passage states (v0.9)
+    evidence: list[dict[str, Any]] = field(default_factory=list)  # passages a topic summary was written from
 
     def public(self, excerpt_chars: int = 400) -> dict[str, Any]:
         return {
@@ -88,6 +90,8 @@ class Source:
             "kind": self.kind,
             "url": self.url,
             "grade": self.grade,
+            "graph_facts": self.graph_facts,
+            "evidence": self.evidence,
         }
 
 
@@ -106,6 +110,8 @@ def render_sources(sources: list[Source], max_chars: int) -> str:
         collection = f' collection="{_attr(s.knowledge_base_name)}"' if s.knowledge_base_name else ""
         if s.kind == "web":
             collection = f' kind="web" url="{_attr(s.url or "")}"'
+        elif s.kind == "topic":
+            collection = ' kind="topic summary"'
         body = neutralize(s.content)
         block = (
             f'<source id="{s.id}" title="{_attr(s.title)}"{collection}{location}{section}>\n{body}\n</source>'

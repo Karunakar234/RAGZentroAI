@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 from uuid import UUID
 
+from ai_engine.graph.retrieve import GraphRetriever, fuse_graph
 from ai_engine.llm.errors import ProviderError
 from ai_engine.llm.service import ModelService
 from ai_engine.llm.types import EmbeddingRequest
@@ -13,9 +14,12 @@ from ai_engine.retrieval.fusion import fuse, fuse_lists
 from ai_engine.retrieval.rerank import Reranker, apply_scores
 from ai_engine.retrieval.store import Filters, RetrievalStore
 
-Strategy = Literal["vector", "keyword", "hybrid", "hybrid_rerank"]
-STRATEGIES: tuple[str, ...] = ("vector", "keyword", "hybrid", "hybrid_rerank")
+Strategy = Literal["vector", "keyword", "hybrid", "hybrid_rerank", "graph"]
+STRATEGIES: tuple[str, ...] = ("vector", "keyword", "hybrid", "hybrid_rerank", "graph")
 KEYWORD_EVIDENCE = 0.5  # share of the query's lexemes a chunk must contain to count as evidence
+GRAPH_EVIDENCE = (
+    0.5  # graph_score of a chunk linked to an entity named in the question (see graph/retrieve.py)
+)
 
 
 class EmbeddingMismatch(ProviderError):
@@ -37,6 +41,7 @@ class Params:
     rerank_model: str | None = None
     rerank_method: str = "llm"
     rerank_candidates: int = 10
+    graph_hops: int = 2
     filters: Filters = field(default_factory=Filters)
 
     @classmethod
@@ -62,16 +67,24 @@ class Result:
 
 
 def is_evidence(hit: dict[str, Any], min_score: float) -> bool:
-    """A chunk counts as evidence if it is semantically close OR shares enough of the query's terms."""
-    vs, kc = hit.get("vector_score"), hit.get("keyword_coverage")
-    return (vs is not None and vs >= min_score) or (kc is not None and kc >= KEYWORD_EVIDENCE)
+    """A chunk counts as evidence if it is semantically close OR shares enough of the query's terms OR
+    states a graph fact about an entity named in the question (within two hops)."""
+    vs, kc, gs = hit.get("vector_score"), hit.get("keyword_coverage"), hit.get("graph_score")
+    return (
+        (vs is not None and vs >= min_score)
+        or (kc is not None and kc >= KEYWORD_EVIDENCE)
+        or (gs is not None and gs >= GRAPH_EVIDENCE)
+    )
 
 
 class Retriever:
-    def __init__(self, store: RetrievalStore, models: ModelService) -> None:
+    def __init__(
+        self, store: RetrievalStore, models: ModelService, graph: "GraphRetriever | None" = None
+    ) -> None:
         self.store = store
         self.models = models
         self.reranker = Reranker(models)
+        self.graph = graph
 
     async def _embed(self, org: UUID, kb: dict[str, Any], query: str, cid: str) -> list[float]:
         emb = await self.models.embed(org, EmbeddingRequest(model=kb["embedding_model"], input=[query]), cid)
@@ -113,6 +126,11 @@ class Retriever:
             hits = fuse([], keyword_hits, 0.0, 1.0)
         else:
             hits = fuse(vector_hits, keyword_hits, p.vector_weight, p.keyword_weight)
+        if p.strategy == "graph" and self.graph is not None:
+            t = time.perf_counter()
+            graph = await self.graph.search(org, kb, query, p.k, p.graph_hops, p.filters)
+            lap("graph", t)
+            hits = fuse_graph(hits, graph.hits)
         for h in hits:  # one display score: cosine for vector, rank-fusion score otherwise
             h["score"] = h["vector_score"] if p.strategy == "vector" else h["fused_score"]
 
@@ -164,7 +182,11 @@ async def search_many(
             h["matched_queries"] = [qi]
             # evidence as measured for THIS query (fusion keeps only the best values across queries)
             h["per_query"] = {
-                qi: {"vector_score": h.get("vector_score"), "keyword_coverage": h.get("keyword_coverage")}
+                qi: {
+                    "vector_score": h.get("vector_score"),
+                    "keyword_coverage": h.get("keyword_coverage"),
+                    "graph_score": h.get("graph_score"),
+                }
             }
     hits = results[0].hits if len(jobs) == 1 else fuse_lists([r.hits for r in results], k)
     stage_totals: dict[str, int] = {}

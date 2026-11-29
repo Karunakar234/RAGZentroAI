@@ -23,11 +23,20 @@ BETWEEN = re.compile(
 VERSUS = re.compile(
     r"^(?:is\s+|what(?:'s| is)\s+better[,:]?\s+)?(.+?)\s+(?:vs\.?|versus|or)\s+(.+?)[?.!]*$", re.IGNORECASE
 )
+# questions about a whole collection rather than one fact ("what are the main themes?")
+GLOBAL = re.compile(
+    r"\b(main|key|major|common|recurring|overall|central|biggest|top)\s+(themes?|topics?|ideas?|points?|subjects?"
+    r"|issues?|trends?|takeaways?)\b"
+    r"|\bsummari[sz]e\s+(all|everything|the\s+(documents?|collection|knowledge\s+base|corpus))\b"
+    r"|\bwhat\s+(is|are)\s+(this|these|the)\s+(collection|documents?|knowledge\s+base|corpus)\s+about\b"
+    r"|\boverview\s+of\s+(all|everything|the\s+(documents?|collection|knowledge\s+base))\b",
+    re.IGNORECASE,
+)
 QUESTION_WORD = re.compile(
     r"\b(what|how|when|where|who|why|which|can|do|does|is|are|should)\b", re.IGNORECASE
 )
 
-Intent = str  # "chitchat" | "lookup" | "multi_part" | "comparison"
+Intent = str  # "chitchat" | "lookup" | "multi_part" | "comparison" | "global"
 
 
 @dataclass
@@ -59,6 +68,8 @@ def analyze(text: str) -> RuleResult:
     q = " ".join(text.split())
     if GREETING.match(q):
         return RuleResult("chitchat", reason="greeting or acknowledgement")
+    if GLOBAL.search(q):
+        return RuleResult("global", reason="asks about the collection as a whole")
     identifiers = [m.group(0).strip('"') for m in IDENTIFIER.finditer(q)]
     if COMPARISON.search(q) or (VERSUS.match(q) and re.search(r"\bvs\.?\b|\bversus\b", q, re.IGNORECASE)):
         m = BETWEEN.search(q) or VERSUS.match(q)

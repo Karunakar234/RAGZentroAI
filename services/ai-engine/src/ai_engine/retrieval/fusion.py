@@ -63,9 +63,12 @@ def fuse_lists(lists: list[list[dict[str, Any]]], limit: int) -> list[dict[str, 
             if row is None:
                 row = merged[key] = {**hit, "multi_score": 0.0, "matched_queries": []}
             else:
-                for f in ("vector_score", "keyword_coverage", "keyword_score"):
+                for f in ("vector_score", "keyword_coverage", "keyword_score", "graph_score"):
                     if hit.get(f) is not None and (row.get(f) is None or hit[f] > row[f]):
                         row[f] = hit[f]
+                for fact in hit.get("graph_facts") or []:
+                    if fact not in row.setdefault("graph_facts", []):
+                        row["graph_facts"] = [*row["graph_facts"], fact]
             row["multi_score"] += 1 / (RRF_K + rank)
             # lists may come from several knowledge bases per query: record query indexes, not list indexes
             for qi in hit.get("matched_queries") or [li]:

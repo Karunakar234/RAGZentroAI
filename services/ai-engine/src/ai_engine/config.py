@@ -45,6 +45,9 @@ class Settings(BaseSettings):
     ingestion_max_attempts: int = Field(default=3, ge=1, le=10)
     extraction_timeout_seconds: float = Field(default=120.0, gt=0, le=3600)
     embed_batch_size: int = Field(default=32, ge=1, le=256)
+    # v0.9 knowledge graph: extraction calls per document in parallel, and chunks per document extracted
+    graph_extraction_concurrency: int = Field(default=4, ge=1, le=32)
+    graph_max_chunks: int = Field(default=200, ge=1, le=5000)
 
     # ---- corrective RAG (v0.7)
     web_search_url: str | None = None  # SearXNG base URL; web fallback stays off when unset

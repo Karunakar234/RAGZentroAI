@@ -16,7 +16,16 @@ from psycopg.rows import DictRow
 from psycopg.types.json import Jsonb
 
 from ai_engine.db import Database
+from ai_engine.graph.extract import ChunkFacts
 from ai_engine.ingestion.chunker import Chunk
+
+
+def _graph() -> Any:
+    # imported lazily: graph.store builds on retrieval.store, which builds on this module
+    from ai_engine.graph import store
+
+    return store
+
 
 SUPPORTED_DIMENSIONS = (384, 512, 768, 1024, 1536)
 
@@ -30,8 +39,16 @@ RETRIEVAL_SETTINGS = (
     "rerank_model",
     "rerank_method",
 )
-UPDATABLE = ("name", "description", "embedding_model", "embedding_dimensions", *RETRIEVAL_SETTINGS)
-REINDEX_TRIGGERS = ("embedding_model", "embedding_dimensions", "text_search_config")
+UPDATABLE = (
+    "name",
+    "description",
+    "embedding_model",
+    "embedding_dimensions",
+    "graph_model",
+    *RETRIEVAL_SETTINGS,
+)
+# a change of these re-indexes every document (graph_model only when it is set to a model, not cleared)
+REINDEX_TRIGGERS = ("embedding_model", "embedding_dimensions", "text_search_config", "graph_model")
 
 
 class DuplicateName(Exception):
@@ -50,12 +67,13 @@ def vector_literal(values: Sequence[float]) -> str:
 
 KB_COLUMNS = """kb.id, kb.name, kb.description, kb.embedding_model, kb.embedding_dimensions, kb.chunk_size,
     kb.chunk_overlap, kb.text_search_config, kb.retrieval_strategy, kb.vector_weight, kb.keyword_weight,
-    kb.rerank_model, kb.rerank_method, kb.created_at, kb.updated_at,
+    kb.rerank_model, kb.rerank_method, kb.graph_model, kb.created_at, kb.updated_at,
     (SELECT count(*) FROM documents d WHERE d.knowledge_base_id = kb.id) AS document_count,
     (SELECT coalesce(sum(d.chunk_count), 0) FROM documents d WHERE d.knowledge_base_id = kb.id) AS chunk_count"""
 
 DOC_COLUMNS = """d.id, d.knowledge_base_id, d.title, d.source_uri, d.mime_type, d.content_sha256, d.version, d.status,
     d.size_bytes, d.chunk_count, d.indexed_at, d.error_code, d.error_message, d.created_at, d.updated_at,
+    d.graph_status, d.graph_chunks_failed,
     j.id AS job_id, j.status AS job_status, j.stage AS job_stage, j.progress AS job_progress,
     j.attempts AS job_attempts, j.max_attempts AS job_max_attempts, j.run_after AS job_run_after"""
 
@@ -80,7 +98,7 @@ class IngestionStore:
         chunk_overlap: int,
         settings: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        extra = {k: v for k, v in (settings or {}).items() if k in RETRIEVAL_SETTINGS}
+        extra = {k: v for k, v in (settings or {}).items() if k in (*RETRIEVAL_SETTINGS, "graph_model")}
         cols = "".join(f", {k}" for k in extra)
         marks = ", %s" * len(extra)
         try:
@@ -117,7 +135,7 @@ class IngestionStore:
         try:
             async with self.db.tenant(org) as conn:
                 cur = await conn.execute(
-                    "SELECT embedding_model, embedding_dimensions, text_search_config FROM knowledge_bases "
+                    "SELECT embedding_model, embedding_dimensions, text_search_config, graph_model FROM knowledge_bases "
                     "WHERE id = %s FOR UPDATE",
                     (kb_id,),
                 )
@@ -131,7 +149,14 @@ class IngestionStore:
                         (*changes.values(), kb_id),
                     )
                 requeued = 0
-                if any(k in changes and changes[k] != before[k] for k in REINDEX_TRIGGERS):
+                if "graph_model" in changes and changes["graph_model"] is None and before["graph_model"]:
+                    await _graph().clear(conn, kb_id)  # switching the graph off needs no re-indexing
+                if any(
+                    k in changes
+                    and changes[k] != before[k]
+                    and not (k == "graph_model" and changes[k] is None)
+                    for k in REINDEX_TRIGGERS
+                ):
                     requeued = await self._requeue_all(conn, org, kb_id)
                 return await self._kb(conn, kb_id), requeued
         except UniqueViolation as exc:
@@ -277,8 +302,15 @@ class IngestionStore:
 
     async def delete_document(self, org: UUID, doc_id: UUID) -> bool:
         async with self.db.tenant(org) as conn:
-            cur = await conn.execute("DELETE FROM documents WHERE id = %s", (doc_id,))
-            return cur.rowcount > 0
+            cur = await conn.execute(
+                "DELETE FROM documents WHERE id = %s RETURNING knowledge_base_id", (doc_id,)
+            )
+            row = await cur.fetchone()
+            if row is None:
+                return False
+            if await _graph().prune(conn, row["knowledge_base_id"]):  # facts only this document supported
+                await _graph().drop_communities(conn, row["knowledge_base_id"])
+            return True
 
     async def chunks(self, org: UUID, doc_id: UUID, limit: int, offset: int) -> list[dict[str, Any]]:
         async with self.db.tenant(org) as conn:
@@ -338,7 +370,7 @@ class IngestionStore:
                 """SELECT j.id AS job_id, j.document_id, j.document_version, j.attempts, j.max_attempts,
                           j.correlation_id, v.storage_key, v.mime_type, d.title,
                           kb.id AS knowledge_base_id, kb.embedding_model, kb.embedding_dimensions,
-                          kb.chunk_size, kb.chunk_overlap, kb.text_search_config
+                          kb.chunk_size, kb.chunk_overlap, kb.text_search_config, kb.graph_model
                    FROM ingestion_jobs j
                    JOIN documents d ON d.id = j.document_id
                    JOIN document_versions v ON v.document_id = j.document_id AND v.version = j.document_version
@@ -361,9 +393,16 @@ class IngestionStore:
             )
 
     async def complete(
-        self, org: UUID, ctx: dict[str, Any], chunks: list[Chunk], vectors: list[list[float]]
+        self,
+        org: UUID,
+        ctx: dict[str, Any],
+        chunks: list[Chunk],
+        vectors: list[list[float]],
+        facts: list[ChunkFacts | None] | None = None,
+        graph_status: str = "off",
     ) -> bool:
-        """Atomically replace the document's chunks with the new version's and mark it indexed."""
+        """Atomically replace the document's chunks (and the graph facts they support) with the new
+        version's and mark it indexed. `facts[i]` belongs to `chunks[i]`; None means extraction failed."""
         dim = len(vectors[0]) if vectors else None
         async with self.db.tenant(org) as conn:
             # lock the document; our version must still be the newest one uploaded
@@ -409,6 +448,27 @@ class IngestionStore:
                         for c, v in zip(chunks, vectors, strict=True)
                     ],
                 )
+            changed = 0
+            if facts:
+                cur = await conn.execute(
+                    "SELECT id, chunk_index FROM document_chunks WHERE document_id = %s",
+                    (ctx["document_id"],),
+                )
+                ids = {r["chunk_index"]: r["id"] for r in await cur.fetchall()}
+                pairs = [
+                    (ids[c.index], f) for c, f in zip(chunks, facts, strict=False) if f and not f.empty()
+                ]
+                changed += await _graph().save_facts(
+                    conn, org, ctx["knowledge_base_id"], ctx["document_id"], pairs
+                )
+            changed += await _graph().prune(conn, ctx["knowledge_base_id"])  # facts of the replaced chunks
+            if changed:
+                await _graph().drop_communities(conn, ctx["knowledge_base_id"])
+            failed = sum(1 for f in (facts or []) if f is None) + max(0, len(chunks) - len(facts or []))
+            await conn.execute(
+                "UPDATE documents SET graph_status = %s, graph_chunks_failed = %s WHERE id = %s",
+                (graph_status, failed if graph_status != "off" else 0, ctx["document_id"]),
+            )
             await conn.execute(
                 """UPDATE documents SET status = 'indexed', chunk_count = %s, indexed_at = now(), error_code = NULL,
                      error_message = NULL, updated_at = now(),
