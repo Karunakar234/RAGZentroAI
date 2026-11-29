@@ -1,0 +1,126 @@
+"""Internal conversational RAG API (called by the api-gateway)."""
+
+from dataclasses import dataclass
+from typing import Annotated, Any
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse, StreamingResponse
+from pydantic import BaseModel, Field, field_validator
+
+from ai_engine.ingestion.api import jsonable
+from ai_engine.ingestion.store import IngestionStore
+from ai_engine.llm.api import Org, problem
+from ai_engine.llm.types import MAX_FALLBACKS, split_model_id
+from ai_engine.observability import correlation_id_var
+from ai_engine.rag.service import ChatTurn, RagService, collect
+from ai_engine.rag.store import ConversationStore
+
+
+@dataclass
+class RagContext:
+    service: RagService
+    conversations: ConversationStore
+    ingestion: IngestionStore
+
+
+def rctx(request: Request) -> RagContext:
+    context: RagContext | None = getattr(request.app.state, "rag", None)
+    if context is None:
+        raise HTTPException(503, "Knowledge chat is not available (no database configured).")
+    return context
+
+
+Rctx = Annotated[RagContext, Depends(rctx)]
+
+
+class ChatIn(BaseModel):
+    message: str = Field(min_length=1, max_length=8000)
+    model: str = Field(min_length=3, max_length=200)
+    fallback_models: list[str] = Field(default_factory=list, max_length=MAX_FALLBACKS)
+    conversation_id: UUID | None = None
+    k: int = Field(default=5, ge=1, le=20)
+    min_score: float = Field(default=0.25, ge=0, le=1)
+    temperature: float | None = Field(default=0.2, ge=0, le=2)
+    max_tokens: int | None = Field(default=1024, ge=1, le=8192)
+    stream: bool = True
+
+    @field_validator("model")
+    @classmethod
+    def _qualified(cls, v: str) -> str:
+        split_model_id(v)
+        return v
+
+    @field_validator("fallback_models")
+    @classmethod
+    def _qualified_all(cls, v: list[str]) -> list[str]:
+        for m in v:
+            split_model_id(m)
+        return v
+
+    @field_validator("message")
+    @classmethod
+    def _not_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("message must not be blank")
+        return v.strip()
+
+
+def build_rag_router(require_token: Any) -> APIRouter:
+    router = APIRouter(prefix="/v1", dependencies=[Depends(require_token)], tags=["chat"])
+
+    @router.post("/knowledge-bases/{kb_id}/chat", response_model=None)
+    async def chat(kb_id: UUID, body: ChatIn, org: Org, c: Rctx) -> Response:
+        kb = await c.ingestion.get_kb(org, kb_id)
+        if kb is None:
+            return problem(404, "Not found", "No such knowledge base.", "not_found")
+        if body.conversation_id is not None:
+            conv = await c.conversations.get(org, body.conversation_id)
+            if conv is None or conv["knowledge_base_id"] != kb_id:
+                return problem(404, "Not found", "No such conversation in this knowledge base.", "not_found")
+        turn = ChatTurn(
+            knowledge_base=kb,
+            message=body.message,
+            model=body.model,
+            fallback_models=body.fallback_models,
+            conversation_id=body.conversation_id,
+            k=body.k,
+            min_score=body.min_score,
+            temperature=body.temperature,
+            max_tokens=body.max_tokens,
+        )
+        events = c.service.chat(org, turn, correlation_id_var.get())
+        if body.stream:
+            return StreamingResponse(
+                events,
+                media_type="text/event-stream",
+                headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+            )
+        result = await collect(events)
+        return JSONResponse(result, status_code=502 if result.get("status") == "error" else 200)
+
+    @router.get("/conversations", response_model=None)
+    async def list_conversations(
+        org: Org,
+        c: Rctx,
+        knowledge_base_id: Annotated[UUID | None, Query()] = None,
+        limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    ) -> Response:
+        rows = await c.conversations.list_for(org, knowledge_base_id, limit)
+        return JSONResponse({"data": [jsonable(r) for r in rows]})
+
+    @router.get("/conversations/{conversation_id}", response_model=None)
+    async def get_conversation(conversation_id: UUID, org: Org, c: Rctx) -> Response:
+        conv = await c.conversations.get(org, conversation_id)
+        if conv is None:
+            return problem(404, "Not found", "No such conversation.", "not_found")
+        messages = await c.conversations.messages(org, conversation_id)
+        return JSONResponse(jsonable(conv) | {"messages": [jsonable(m) for m in messages]})
+
+    @router.delete("/conversations/{conversation_id}", status_code=204, response_model=None)
+    async def delete_conversation(conversation_id: UUID, org: Org, c: Rctx) -> Response:
+        if not await c.conversations.delete(org, conversation_id):
+            return problem(404, "Not found", "No such conversation.", "not_found")
+        return Response(status_code=204)
+
+    return router

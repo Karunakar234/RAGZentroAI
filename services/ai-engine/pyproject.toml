@@ -61,7 +61,9 @@ ignore = ["S101"]  # assert is fine in tests
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S105", "S106"]
-"src/ai_engine/ingestion/store.py" = ["E501"]  # long SQL literals read better unwrapped
+"src/ai_engine/ingestion/store.py" = ["E501"]
+"src/ai_engine/rag/store.py" = ["E501"]
+"src/ai_engine/rag/prompt.py" = ["E501"]  # prompt text reads better unwrapped  # long SQL literals read better unwrapped
 
 [tool.mypy]
 strict = true

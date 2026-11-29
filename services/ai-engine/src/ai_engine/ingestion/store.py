@@ -380,7 +380,7 @@ class IngestionStore:
             raise ValueError("unsupported dimension")
         vec = vector_literal(query_vector)
         sql = f"""
-            SELECT c.id, c.chunk_index, c.content, c.page_number, c.metadata, d.id AS document_id, d.title,
+            SELECT c.id, c.chunk_index, c.content, c.page_number, c.metadata, c.document_version, d.id AS document_id, d.title,
                    1 - (c.embedding::vector({dim}) <=> %s::vector({dim})) AS score
             FROM document_chunks c JOIN documents d ON d.id = c.document_id
             WHERE c.knowledge_base_id = %s AND c.embedding_dim = {dim}

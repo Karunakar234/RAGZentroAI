@@ -68,9 +68,21 @@ jobs:
     env:
       CHAT_MODEL: qwen3:0.6b
       EMBED_MODEL: all-minilm
+    services:
+      postgres:   # real database for the end-to-end RAG test (ingest -> retrieve -> answer)
+        image: pgvector/pgvector:pg16
+        env: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: ragz_test }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 3s --health-retries 20
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v6
+      - name: Apply schema; give the least-privilege app role a login
+        run: |
+          for f in $(ls ../../database/migrations/V*__*.sql | sort -V); do psql "$DB" -v ON_ERROR_STOP=1 -q -f "$f"; done
+          psql "$DB" -v ON_ERROR_STOP=1 -c "ALTER ROLE ragz_app LOGIN PASSWORD 'ci-app'"
+        env: { DB: "postgresql://postgres:postgres@localhost:5432/ragz_test" }
       - name: Install and start Ollama
         run: |
           curl -fsSL https://ollama.com/install.sh | sh
@@ -80,8 +92,9 @@ jobs:
         run: ollama pull "$CHAT_MODEL" && ollama pull "$EMBED_MODEL"
       - run: uv sync --frozen
       - name: Live tests against a real model (fails instead of skipping if Ollama is missing)
-        run: uv run pytest tests/test_llm_ollama_live.py -v -m ollama
+        run: uv run pytest tests/test_llm_ollama_live.py tests/test_rag_live.py -v -m ollama
         env:
+          RAGZ_TEST_DATABASE_URL: "postgresql://ragz_app:ci-app@localhost:5432/ragz_test"
           RAGZ_REQUIRE_OLLAMA: "1"
           RAGZ_TEST_OLLAMA_URL: http://127.0.0.1:11434
           RAGZ_TEST_CHAT_MODEL: ${{ env.CHAT_MODEL }}

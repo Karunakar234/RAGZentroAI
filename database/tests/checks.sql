@@ -253,6 +253,60 @@ BEGIN
   END IF;
 END $$;
 
+-- 18. conversations and messages are tenant-isolated, and cascade with their knowledge base
+SET app.current_org = '00000000-0000-0000-0000-00000000000a';
+INSERT INTO conversations (id, organization_id, knowledge_base_id, title, model)
+  VALUES ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-00000000000a',
+          '00000000-0000-0000-0000-0000000000a1', 'Kafka question', 'ollama/qwen3:8b');
+INSERT INTO messages (organization_id, conversation_id, role, content)
+  VALUES ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000c1', 'user', 'How do partitions scale?');
+INSERT INTO messages (organization_id, conversation_id, role, content, citations, status)
+  VALUES ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000c1', 'assistant', 'They split [S1].',
+          '[{"source": "S1", "document_id": "00000000-0000-0000-0000-0000000000a2"}]', 'complete');
+SET app.current_org = '00000000-0000-0000-0000-00000000000b';
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM conversations) + (SELECT count(*) FROM messages) <> 0 THEN
+    RAISE EXCEPTION 'tenant B can see tenant A conversations';
+  END IF;
+END $$;
+
+-- 19. a message cannot be attached to another tenant's conversation, and bad values are rejected
+DO $$
+BEGIN
+  BEGIN
+    INSERT INTO messages (organization_id, conversation_id, role, content)
+      VALUES ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000000c1', 'user', 'sneaky');
+    RAISE EXCEPTION 'message attached to a foreign conversation';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  END;
+END $$;
+SET app.current_org = '00000000-0000-0000-0000-00000000000a';
+DO $$
+BEGIN
+  BEGIN
+    INSERT INTO messages (organization_id, conversation_id, role, content)
+      VALUES ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000c1', 'system', 'x');
+    RAISE EXCEPTION 'invalid role accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO messages (organization_id, conversation_id, role, content, citations)
+      VALUES ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000c1', 'assistant', 'x', '{}');
+    RAISE EXCEPTION 'non-array citations accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+END $$;
+
+-- 20. deleting a knowledge base removes its conversations and messages
+DELETE FROM knowledge_bases WHERE id = '00000000-0000-0000-0000-0000000000a1';
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM conversations) + (SELECT count(*) FROM messages) <> 0 THEN
+    RAISE EXCEPTION 'knowledge base delete left conversations behind';
+  END IF;
+END $$;
+
 -- 11. audit events are append-only for the application
 INSERT INTO audit_events (organization_id, actor, action) VALUES ('00000000-0000-0000-0000-00000000000a', 'test', 'check');
 DO $$

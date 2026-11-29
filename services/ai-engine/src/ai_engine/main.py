@@ -31,6 +31,9 @@ from ai_engine.llm.service import ModelService
 from ai_engine.llm.stores import PgProviderStore, PgUsageSink, ProviderStore, UsageSink
 from ai_engine.llm.url_guard import Resolver, system_resolver
 from ai_engine.observability import CorrelationIdMiddleware, configure_logging
+from ai_engine.rag.api import RagContext, build_rag_router
+from ai_engine.rag.service import RagService
+from ai_engine.rag.store import ConversationStore
 
 log = logging.getLogger("ai_engine")
 
@@ -116,6 +119,7 @@ def create_app(
             )
             # Ingestion needs the real database (it is disabled when tests inject in-memory stores).
             app.state.ingestion = None
+            app.state.rag = None
             if db is not None:
                 ingestion_store = IngestionStore(db)
                 worker = IngestionWorker(
@@ -136,6 +140,12 @@ def create_app(
                     worker=worker,
                     max_upload_bytes=settings.max_upload_mb * 1_048_576,
                     max_attempts=settings.ingestion_max_attempts,
+                )
+                conversations = ConversationStore(db)
+                app.state.rag = RagContext(
+                    service=RagService(ingestion_store, conversations, app.state.llm.service),
+                    conversations=conversations,
+                    ingestion=ingestion_store,
                 )
                 if settings.ingestion_workers > 0:
                     await worker.start()
@@ -211,6 +221,7 @@ def create_app(
 
     app.include_router(build_router(require_internal_token))
     app.include_router(build_ingestion_router(require_internal_token))
+    app.include_router(build_rag_router(require_internal_token))
     return app
 
 
