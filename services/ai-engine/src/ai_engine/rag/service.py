@@ -19,10 +19,9 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
-from ai_engine.ingestion.store import IngestionStore
 from ai_engine.llm.errors import ProviderError
 from ai_engine.llm.service import ModelService, sse
-from ai_engine.llm.types import ChatMessage, ChatRequest, EmbeddingRequest
+from ai_engine.llm.types import ChatMessage, ChatRequest
 from ai_engine.rag.prompt import (
     INSUFFICIENT_EVIDENCE,
     Source,
@@ -33,6 +32,8 @@ from ai_engine.rag.prompt import (
     is_insufficient,
 )
 from ai_engine.rag.store import ConversationStore
+from ai_engine.retrieval.retriever import Params, Retriever, is_evidence
+from ai_engine.retrieval.store import Filters
 
 HISTORY_MESSAGES = 6  # previous turns sent to the model (3 exchanges)
 HISTORY_CHARS = 4000  # per history message
@@ -50,6 +51,8 @@ class ChatTurn:
     min_score: float = 0.25
     temperature: float | None = 0.2
     max_tokens: int | None = 1024
+    strategy: str | None = None  # None = the knowledge base's default
+    filters: Filters = field(default_factory=Filters)
 
 
 def parse_sse(chunk: str) -> tuple[str, dict[str, Any]]:
@@ -63,10 +66,8 @@ def parse_sse(chunk: str) -> tuple[str, dict[str, Any]]:
 
 
 class RagService:
-    def __init__(
-        self, ingestion: IngestionStore, conversations: ConversationStore, models: ModelService
-    ) -> None:
-        self.ingestion = ingestion
+    def __init__(self, retriever: Retriever, conversations: ConversationStore, models: ModelService) -> None:
+        self.retriever = retriever
         self.conversations = conversations
         self.models = models
 
@@ -92,28 +93,33 @@ class RagService:
             return turn.message  # retrieval with the raw message is better than failing the turn
         return clean_condensed(str(result["message"]["content"]), turn.message)
 
-    async def _retrieve(self, org: UUID, turn: ChatTurn, query: str, cid: str) -> list[Source]:
-        kb = turn.knowledge_base
-        emb = await self.models.embed(org, EmbeddingRequest(model=kb["embedding_model"], input=[query]), cid)
-        vector = emb["data"][0]["embedding"]
-        if len(vector) != kb["embedding_dimensions"]:
-            raise ProviderError("The embedding model now returns a different vector size.")
-        rows = await self.ingestion.search(org, kb["id"], kb["embedding_dimensions"], vector, turn.k)
-        return [
+    async def _retrieve(
+        self, org: UUID, turn: ChatTurn, query: str, cid: str
+    ) -> tuple[list[Source], dict[str, Any]]:
+        params = Params.for_kb(turn.knowledge_base, strategy=turn.strategy, k=turn.k)
+        params.filters = turn.filters
+        result = await self.retriever.search(org, turn.knowledge_base, query, params, cid)
+        sources = [
             Source(
                 id=f"S{i}",
-                chunk_id=str(r["id"]),
-                document_id=str(r["document_id"]),
-                document_version=int(r["document_version"]),
-                title=r["title"],
-                chunk_index=r["chunk_index"],
-                page=r["page_number"],
-                headings=list((r["metadata"] or {}).get("headings") or []),
-                content=r["content"],
-                score=float(r["score"]),
+                chunk_id=str(h["id"]),
+                document_id=str(h["document_id"]),
+                document_version=int(h["document_version"]),
+                title=h["title"],
+                chunk_index=h["chunk_index"],
+                page=h["page_number"],
+                headings=list((h["metadata"] or {}).get("headings") or []),
+                content=h["content"],
+                score=float(h["score"]),
             )
-            for i, r in enumerate(rows, start=1)
+            for i, h in enumerate((h for h in result.hits if is_evidence(h, turn.min_score)), start=1)
         ]
+        info = {
+            "strategy": result.strategy,
+            "timings_ms": result.timings_ms,
+            "rerank_error": result.rerank_error,
+        }
+        return sources, info
 
     async def chat(self, org: UUID, turn: ChatTurn, cid: str) -> AsyncIterator[str]:
         """Run one turn. The caller has verified that the knowledge base (and conversation) exist."""
@@ -129,7 +135,7 @@ class RagService:
 
         try:
             query = await self._standalone(org, turn, history, cid)
-            sources = [s for s in await self._retrieve(org, turn, query, cid) if s.score >= turn.min_score]
+            sources, info = await self._retrieve(org, turn, query, cid)
         except ProviderError as exc:
             msg_id = await self.conversations.add_message(
                 org, conv_id, role="assistant", content="", status="error", error_code=exc.code
@@ -156,6 +162,7 @@ class RagService:
                 "user_message_id": str(user_msg),
                 "standalone_query": query,
                 "sources": [s.public() for s in sources],
+                **info,
             },
         )
 

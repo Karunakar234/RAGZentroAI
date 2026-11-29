@@ -32,10 +32,11 @@ INSERT INTO documents (id, organization_id, knowledge_base_id, title, source_uri
   VALUES ('00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-00000000000a',
           '00000000-0000-0000-0000-0000000000a1', 'Guide', 'file://guide.md', repeat('a', 64));
 INSERT INTO document_chunks (organization_id, knowledge_base_id, document_id, document_version, chunk_index, content,
-                             embedding, embedding_dim)
+                             embedding, embedding_dim, search_tsv)
   SELECT '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a1',
          '00000000-0000-0000-0000-0000000000a2', 1, i, 'Kafka partitions let consumers scale ' || i,
-         (SELECT array_agg(CASE WHEN d = i THEN 1.0 ELSE 0.01 END)::vector FROM generate_series(1, 768) d), 768
+         (SELECT array_agg(CASE WHEN d = i THEN 1.0 ELSE 0.01 END)::vector FROM generate_series(1, 768) d), 768,
+         to_tsvector('english', 'Kafka partitions let consumers scale ' || i)
   FROM generate_series(1, 3) i;
 
 -- 1. vector similarity search works and orders correctly
@@ -51,7 +52,8 @@ END $$;
 -- 2. full-text search works
 DO $$
 BEGIN
-  IF (SELECT count(*) FROM document_chunks WHERE content_tsv @@ plainto_tsquery('simple', 'kafka partitions')) <> 3 THEN
+  -- language-aware: 'partition' (singular) matches 'partitions' through English stemming
+  IF (SELECT count(*) FROM document_chunks WHERE search_tsv @@ plainto_tsquery('english', 'kafka partition')) <> 3 THEN
     RAISE EXCEPTION 'full-text search failed';
   END IF;
 END $$;
@@ -251,6 +253,37 @@ BEGIN
      OR (SELECT count(*) FROM document_versions) <> 0 OR (SELECT count(*) FROM ingestion_jobs) <> 0 THEN
     RAISE EXCEPTION 'document delete left data behind';
   END IF;
+END $$;
+
+-- 21. keyword search is index-backed for the app role; knowledge bases validate retrieval settings.
+-- Under RLS, PostgreSQL only uses an index for operators marked LEAKPROOF; `@@` is not, so the
+-- GIN index is usable only after scripts/enable-fulltext-index-under-rls.sql (ADR-019). Queries
+-- always filter by knowledge base, so they are index-backed (kb index) either way.
+SET app.current_org = '00000000-0000-0000-0000-00000000000a';
+DO $$
+DECLARE plan text; line text;
+BEGIN
+  SET LOCAL enable_seqscan = off;
+  plan := '';
+  FOR line IN EXECUTE 'EXPLAIN SELECT id FROM document_chunks WHERE knowledge_base_id = ''00000000-0000-0000-0000-0000000000a1'' '
+                      'AND search_tsv @@ to_tsquery(''english'', ''kafka'')' LOOP
+    plan := plan || line || E'\n';
+  END LOOP;
+  IF plan NOT LIKE '%document_chunks_search_tsv_gin%' AND plan NOT LIKE '%document_chunks_kb_idx%' THEN
+    RAISE EXCEPTION 'keyword search is not index-backed: %', plan;
+  END IF;
+  BEGIN
+    INSERT INTO knowledge_bases (organization_id, name, embedding_model, embedding_dimensions, retrieval_strategy)
+      VALUES ('00000000-0000-0000-0000-00000000000a', 'bad rerank', 'ollama/x', 768, 'hybrid_rerank');
+    RAISE EXCEPTION 'hybrid_rerank without a rerank model accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO knowledge_bases (organization_id, name, embedding_model, embedding_dimensions, text_search_config)
+      VALUES ('00000000-0000-0000-0000-00000000000a', 'bad config', 'ollama/x', 768, 'klingon');
+    RAISE EXCEPTION 'unknown text search config accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
 END $$;
 
 -- 18. conversations and messages are tenant-isolated, and cascade with their knowledge base

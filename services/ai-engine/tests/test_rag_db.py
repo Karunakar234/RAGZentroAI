@@ -48,8 +48,8 @@ Reply = Callable[[dict[str, Any]], str]
 class ScriptedModel:
     """Ollama fake whose /api/chat answer is computed from the request."""
 
-    def __init__(self) -> None:
-        self.base = ollama_server(models=["qwen3:8b", "all-minilm"], embed_dim=384)
+    def __init__(self, **base: Any) -> None:
+        self.base = ollama_server(**{"models": ["qwen3:8b", "all-minilm"], "embed_dim": 384, **base})
         self.reply: Reply = lambda body: "Refunds must be requested within thirty days [S1]."
         self.condense: Reply = lambda body: "How long do I have to request a refund?"
         self.chats: list[dict[str, Any]] = []
@@ -138,8 +138,7 @@ def by_name(evts: list[tuple[str, dict[str, Any]]], name: str) -> dict[str, Any]
     return next(d for e, d in evts if e == name)
 
 
-@pytest.fixture
-def env(tmp_path: Path) -> Iterator[RagEnv]:
+def make_rag_env(tmp_path: Path, model: "ScriptedModel | None" = None) -> Iterator[RagEnv]:
     assert DB_URL
     settings = Settings(
         environment="test",
@@ -151,14 +150,19 @@ def env(tmp_path: Path) -> Iterator[RagEnv]:
         ingestion_workers=0,
         ingestion_backoff_seconds=0,
     )
-    model = ScriptedModel()
-    client = httpx.AsyncClient(transport=router({"ollama.local": model}))
+    model = model or ScriptedModel()
+    client = httpx.AsyncClient(transport=router({"ollama.local": model, **getattr(model, "extra_hosts", {})}))
     app = create_app(settings, checks=[], http_client=client, resolver=fake_resolver)
     with TestClient(app) as c:
         e = RagEnv(c, tmp_path / "storage", model)
         e.model = model
         e.work(10_000)  # drain jobs left by other tests (the queue is global)
         yield e
+
+
+@pytest.fixture
+def env(tmp_path: Path) -> Iterator[RagEnv]:
+    yield from make_rag_env(tmp_path)
 
 
 # ------------------------------------------------------------------ answering

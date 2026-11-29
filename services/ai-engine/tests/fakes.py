@@ -85,6 +85,7 @@ def ollama_server(
     thinking_models: tuple[str, ...] = (),
     embed_dim: int | None = None,
     embed_fail_times: int = 0,
+    embed_dims: dict[str, int] | None = None,
 ) -> Handler:
     """A minimal Ollama: /api/tags, /api/show, /api/chat (json + ndjson stream), /api/embed."""
     models = models if models is not None else ["qwen3:8b", "nomic-embed-text"]
@@ -146,7 +147,8 @@ def ollama_server(
             if embed_failures[0] > 0:
                 embed_failures[0] -= 1
                 return httpx.Response(503, json={"error": "loading model"})
-            vecs = [hashed_embedding(t, embed_dim) if embed_dim else [0.1, 0.2, 0.3] for t in body["input"]]
+            dim = (embed_dims or {}).get(body["model"], embed_dim)
+            vecs = [hashed_embedding(t, dim) if dim else [0.1, 0.2, 0.3] for t in body["input"]]
             return httpx.Response(200, json={"embeddings": vecs, "prompt_eval_count": 5})
         return httpx.Response(404)
 

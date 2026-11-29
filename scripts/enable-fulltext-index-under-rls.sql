@@ -1,0 +1,11 @@
+-- Optional, run ONCE per database as a PostgreSQL superuser (see ADR-019).
+--
+-- Row-level security only lets the planner use an index for operators whose function is marked
+-- LEAKPROOF. The full-text match operator (tsvector @@ tsquery) is not marked so by default, so for
+-- the application role keyword search uses the knowledge-base index and then scans that knowledge
+-- base's chunks. Marking the match function LEAKPROOF lets it use the GIN index on `search_tsv`.
+--
+-- Why this is acceptable: ts_match_vq only compares two already-parsed values; it raises no
+-- errors that depend on the contents of rows it is not allowed to see. It is a catalog change, so
+-- it is NOT preserved by pg_dump/pg_restore or major-version upgrades: re-run it afterwards.
+ALTER FUNCTION pg_catalog.ts_match_vq(tsvector, tsquery) LEAKPROOF;

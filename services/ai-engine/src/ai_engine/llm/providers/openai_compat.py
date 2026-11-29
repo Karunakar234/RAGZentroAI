@@ -178,3 +178,32 @@ class OpenAICompatibleProvider:
             raise ProviderError("The model provider returned an unexpected embedding response.")
         u = _usage({**(data.get("usage") or {}), "completion_tokens": 0}) if data.get("usage") else None
         return EmbeddingResult(vectors, u)  # type: ignore[arg-type]
+
+    async def rerank(self, model: str, query: str, documents: list[str]) -> tuple[list[float], Usage | None]:
+        """Cross-encoder reranking via the widely implemented `/rerank` endpoint (Jina, Cohere v2, vLLM,
+        Hugging Face TEI, llama.cpp server). Returns one relevance score per document, in input order."""
+
+        async def call() -> dict[str, Any]:
+            r = await self._client.post(
+                f"{self.base_url}/rerank",
+                json={"model": model, "query": query, "documents": documents, "top_n": len(documents)},
+                headers=self._headers,
+            )
+            return dict(r.raise_for_status().json())
+
+        data = await translate_errors(call)
+        results = data.get("results")
+        scores: list[float | None] = [None] * len(documents)
+        for item in results if isinstance(results, list) else []:
+            if not isinstance(item, dict):
+                continue
+            idx, score = item.get("index"), item.get("relevance_score", item.get("score"))
+            if isinstance(idx, int) and 0 <= idx < len(documents) and isinstance(score, int | float):
+                scores[idx] = float(score)
+        if any(s is None for s in scores):
+            raise ProviderError("The model provider returned an unexpected rerank response.")
+        usage = data.get("usage") or data.get("meta", {}).get("billed_units")
+        tokens = usage.get("total_tokens") or usage.get("search_units") if isinstance(usage, dict) else None
+        return [float(s) for s in scores if s is not None], (
+            Usage(int(tokens), 0, estimated=False) if isinstance(tokens, int) else None
+        )

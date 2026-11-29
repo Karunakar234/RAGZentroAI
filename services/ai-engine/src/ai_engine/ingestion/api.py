@@ -14,17 +14,20 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
+from psycopg.errors import IntegrityError
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from ai_engine.ingestion.detect import UnsupportedFile, detect_type
 from ai_engine.ingestion.storage import LocalObjectStore
-from ai_engine.ingestion.store import SUPPORTED_DIMENSIONS, DuplicateName, IngestionStore
+from ai_engine.ingestion.store import RETRIEVAL_SETTINGS, SUPPORTED_DIMENSIONS, DuplicateName, IngestionStore
 from ai_engine.ingestion.worker import IngestionWorker
 from ai_engine.llm.api import Org, problem, provider_problem
 from ai_engine.llm.errors import ProviderError
 from ai_engine.llm.service import ModelService
 from ai_engine.llm.types import EmbeddingRequest, split_model_id
 from ai_engine.observability import correlation_id_var
+from ai_engine.retrieval.retriever import Params, Retriever
+from ai_engine.retrieval.schemas import FiltersIn, RetrievalSettingsIn, StrategyName
 
 
 @dataclass
@@ -33,6 +36,7 @@ class IngestionContext:
     objects: LocalObjectStore
     models: ModelService
     worker: IngestionWorker | None
+    retriever: Retriever
     max_upload_bytes: int
     max_attempts: int
 
@@ -71,7 +75,7 @@ def jsonable(row: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-class KnowledgeBaseIn(BaseModel):
+class KnowledgeBaseIn(RetrievalSettingsIn):
     name: str = Field(min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=2000)
     embedding_model: str = Field(min_length=3, max_length=200)
@@ -80,7 +84,7 @@ class KnowledgeBaseIn(BaseModel):
 
     @field_validator("embedding_model")
     @classmethod
-    def _qualified(cls, v: str) -> str:
+    def _qualified_embedding(cls, v: str) -> str:
         split_model_id(v)
         return v
 
@@ -88,12 +92,31 @@ class KnowledgeBaseIn(BaseModel):
     def _overlap(self) -> "KnowledgeBaseIn":
         if self.chunk_overlap >= self.chunk_size // 2:
             raise ValueError("chunk_overlap must be less than half of chunk_size")
+        if self.retrieval_strategy == "hybrid_rerank" and not self.rerank_model:
+            raise ValueError("retrieval_strategy hybrid_rerank needs a rerank_model")
         return self
+
+
+class KnowledgeBasePatch(RetrievalSettingsIn):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+    embedding_model: str | None = Field(default=None, min_length=3, max_length=200)
+
+    @field_validator("embedding_model")
+    @classmethod
+    def _qualified_model(cls, v: str | None) -> str | None:
+        if v is not None:
+            split_model_id(v)
+        return v
 
 
 class SearchIn(BaseModel):
     query: str = Field(min_length=1, max_length=4000)
     k: int = Field(default=5, ge=1, le=50)
+    strategy: StrategyName | None = None  # default: the knowledge base's setting
+    vector_weight: float | None = Field(default=None, ge=0, le=10)
+    keyword_weight: float | None = Field(default=None, ge=0, le=10)
+    filters: FiltersIn = Field(default_factory=FiltersIn)
 
 
 def build_ingestion_router(require_token: Any) -> APIRouter:
@@ -133,6 +156,7 @@ def build_ingestion_router(require_token: Any) -> APIRouter:
                 dimensions=dims,
                 chunk_size=body.chunk_size,
                 chunk_overlap=body.chunk_overlap,
+                settings=body.model_dump(include=set(RETRIEVAL_SETTINGS), exclude_none=True),
             )
         except DuplicateName:
             return problem(
@@ -284,28 +308,92 @@ def build_ingestion_router(require_token: Any) -> APIRouter:
         kb = await c.store.get_kb(org, kb_id)
         if kb is None:
             return problem(404, "Not found", "No such knowledge base.", "not_found")
-        try:
-            emb = await c.models.embed(
-                org,
-                EmbeddingRequest(model=kb["embedding_model"], input=[body.query]),
-                correlation_id_var.get(),
-            )
-        except ProviderError as exc:
-            return provider_problem(exc)
-        vector = emb["data"][0]["embedding"]
-        if len(vector) != kb["embedding_dimensions"]:
+        params = Params.for_kb(
+            kb,
+            strategy=body.strategy,
+            k=body.k,
+            vector_weight=body.vector_weight,
+            keyword_weight=body.keyword_weight,
+        )
+        params.filters = body.filters.to_filters()
+        if params.strategy == "hybrid_rerank" and not params.rerank_model:
             return problem(
-                409,
-                "Embedding mismatch",
-                "The embedding model now returns a different vector size.",
-                "embedding_dimension_mismatch",
+                400, "No rerank model", "Set a rerank model on the knowledge base first.", "invalid_request"
             )
-        rows = await c.store.search(org, kb_id, kb["embedding_dimensions"], vector, body.k)
+        try:
+            result = await c.retriever.search(org, kb, body.query, params, correlation_id_var.get())
+        except ProviderError as exc:
+            return (
+                provider_problem(exc)
+                if exc.code != "embedding_dimension_mismatch"
+                else problem(409, "Embedding mismatch", exc.message, exc.code)
+            )
         return JSONResponse(
             {
                 "query": body.query,
-                "data": [jsonable(r) | {"score": round(float(r["score"]), 4)} for r in rows],
+                "strategy": result.strategy,
+                "timings_ms": result.timings_ms,
+                "rerank_error": result.rerank_error,
+                "data": [
+                    jsonable({k: v for k, v in h.items() if k != "document_created_at"})
+                    | {"score": round(float(h["score"]), 4)}
+                    for h in result.hits
+                ],
             }
         )
+
+    @router.patch("/knowledge-bases/{kb_id}", response_model=None)
+    async def update_kb(kb_id: UUID, body: KnowledgeBasePatch, org: Org, c: Ictx) -> Response:
+        changes = body.model_dump(exclude_unset=True)
+        if "embedding_model" in changes:
+            try:
+                probe = await c.models.embed(
+                    org,
+                    EmbeddingRequest(model=changes["embedding_model"], input=["dimension probe"]),
+                    correlation_id_var.get(),
+                )
+            except ProviderError as exc:
+                return provider_problem(exc)
+            changes["embedding_dimensions"] = int(probe["dimensions"])
+            if changes["embedding_dimensions"] not in SUPPORTED_DIMENSIONS:
+                return problem(
+                    400,
+                    "Unsupported embedding size",
+                    f"The model produces {changes['embedding_dimensions']}-dimensional vectors.",
+                    "unsupported_dimensions",
+                )
+        if changes.get("name") is not None:
+            changes["name"] = changes["name"].strip()
+        if any(
+            changes.get(k, "x") is None
+            for k in (
+                "name",
+                "embedding_model",
+                "text_search_config",
+                "retrieval_strategy",
+                "vector_weight",
+                "keyword_weight",
+                "rerank_method",
+            )
+        ):
+            return problem(
+                422, "Invalid value", "Only description and rerank_model can be cleared.", "invalid_request"
+            )
+        try:
+            kb, requeued = await c.store.update_kb(org, kb_id, changes)
+        except DuplicateName:
+            return problem(409, "Name in use", "A knowledge base with that name already exists.", "duplicate")
+        except IntegrityError:
+            return problem(
+                422,
+                "Invalid settings",
+                "These settings are inconsistent (for example hybrid_rerank without a rerank model).",
+                "invalid_request",
+            )
+        if kb is None:
+            return problem(404, "Not found", "No such knowledge base.", "not_found")
+        if requeued and c.worker:
+            c.worker.wake()
+        return JSONResponse(jsonable(kb) | {"documents_requeued": requeued})
 
     return router

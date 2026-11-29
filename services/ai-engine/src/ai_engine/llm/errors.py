@@ -76,3 +76,11 @@ def from_status(status: int) -> ProviderError:
     if status in (400, 413, 422):
         return InvalidProviderRequest()
     return ProviderError(f"The model provider returned HTTP {status}.")
+
+
+class RerankUnsupported(ProviderError):
+    code = "rerank_unsupported"
+    retryable = False
+
+    def __init__(self, message: str = "This provider does not offer a rerank endpoint.") -> None:
+        super().__init__(message)

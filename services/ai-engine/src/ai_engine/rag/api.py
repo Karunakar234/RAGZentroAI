@@ -15,6 +15,7 @@ from ai_engine.llm.types import MAX_FALLBACKS, split_model_id
 from ai_engine.observability import correlation_id_var
 from ai_engine.rag.service import ChatTurn, RagService, collect
 from ai_engine.rag.store import ConversationStore
+from ai_engine.retrieval.schemas import FiltersIn, StrategyName
 
 
 @dataclass
@@ -44,6 +45,8 @@ class ChatIn(BaseModel):
     temperature: float | None = Field(default=0.2, ge=0, le=2)
     max_tokens: int | None = Field(default=1024, ge=1, le=8192)
     stream: bool = True
+    strategy: StrategyName | None = None  # default: the knowledge base's setting
+    filters: FiltersIn = Field(default_factory=FiltersIn)
 
     @field_validator("model")
     @classmethod
@@ -88,7 +91,13 @@ def build_rag_router(require_token: Any) -> APIRouter:
             min_score=body.min_score,
             temperature=body.temperature,
             max_tokens=body.max_tokens,
+            strategy=body.strategy,
+            filters=body.filters.to_filters(),
         )
+        if (body.strategy or kb["retrieval_strategy"]) == "hybrid_rerank" and not kb["rerank_model"]:
+            return problem(
+                400, "No rerank model", "Set a rerank model on the knowledge base first.", "invalid_request"
+            )
         events = c.service.chat(org, turn, correlation_id_var.get())
         if body.stream:
             return StreamingResponse(

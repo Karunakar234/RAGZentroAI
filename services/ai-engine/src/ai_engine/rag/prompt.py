@@ -33,15 +33,17 @@ _TAG = re.compile(r"<\s*(/?)\s*source", re.IGNORECASE)
 _CITATION = re.compile(r"\[\s*(S\d+(?:\s*[,;]\s*S\d+)*)\s*\]", re.IGNORECASE)
 
 
-def _neutralize(text: str) -> str:
+def neutralize(text: str, tag: str = "source") -> str:
+    """Make `<tag`, `</tag` (any case, spacing, or full-width look-alike) inert inside untrusted text."""
     # NFKC folds full-width look-alikes of '<' into ASCII before the tag check.
     text = unicodedata.normalize("NFKC", text)
-    return _TAG.sub(lambda m: f"\u2039{m.group(1)}source", text)  # '<' becomes a single angle quote
+    pattern = _TAG if tag == "source" else re.compile(rf"<\s*(/?)\s*{re.escape(tag)}", re.IGNORECASE)
+    return pattern.sub(lambda m: f"\u2039{m.group(1)}{tag}", text)  # '<' becomes a single angle quote
 
 
 def _attr(value: str) -> str:
     return (
-        _neutralize(value)
+        neutralize(value)
         .replace("&", "&amp;")
         .replace('"', "&quot;")
         .replace("<", "&lt;")
@@ -91,7 +93,7 @@ def render_sources(sources: list[Source], max_chars: int) -> str:
     for s in sources:
         location = f' page="{s.page}"' if s.page else ""
         section = f' section="{_attr(" > ".join(s.headings))}"' if s.headings else ""
-        body = _neutralize(s.content)
+        body = neutralize(s.content)
         block = f'<source id="{s.id}" title="{_attr(s.title)}"{location}{section}>\n{body}\n</source>'
         if parts and used + len(block) > max_chars:
             break

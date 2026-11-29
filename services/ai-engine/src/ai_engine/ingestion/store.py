@@ -21,6 +21,19 @@ from ai_engine.ingestion.chunker import Chunk
 SUPPORTED_DIMENSIONS = (384, 512, 768, 1024, 1536)
 
 
+# columns a client may set (validated by the API model and by database CHECK constraints)
+RETRIEVAL_SETTINGS = (
+    "text_search_config",
+    "retrieval_strategy",
+    "vector_weight",
+    "keyword_weight",
+    "rerank_model",
+    "rerank_method",
+)
+UPDATABLE = ("name", "description", "embedding_model", "embedding_dimensions", *RETRIEVAL_SETTINGS)
+REINDEX_TRIGGERS = ("embedding_model", "embedding_dimensions", "text_search_config")
+
+
 class DuplicateName(Exception):
     pass
 
@@ -36,7 +49,8 @@ def vector_literal(values: Sequence[float]) -> str:
 
 
 KB_COLUMNS = """kb.id, kb.name, kb.description, kb.embedding_model, kb.embedding_dimensions, kb.chunk_size,
-    kb.chunk_overlap, kb.created_at, kb.updated_at,
+    kb.chunk_overlap, kb.text_search_config, kb.retrieval_strategy, kb.vector_weight, kb.keyword_weight,
+    kb.rerank_model, kb.rerank_method, kb.created_at, kb.updated_at,
     (SELECT count(*) FROM documents d WHERE d.knowledge_base_id = kb.id) AS document_count,
     (SELECT coalesce(sum(d.chunk_count), 0) FROM documents d WHERE d.knowledge_base_id = kb.id) AS chunk_count"""
 
@@ -64,14 +78,27 @@ class IngestionStore:
         dimensions: int,
         chunk_size: int,
         chunk_overlap: int,
+        settings: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        extra = {k: v for k, v in (settings or {}).items() if k in RETRIEVAL_SETTINGS}
+        cols = "".join(f", {k}" for k in extra)
+        marks = ", %s" * len(extra)
         try:
             async with self.db.tenant(org) as conn:
                 cur = await conn.execute(
-                    """INSERT INTO knowledge_bases (organization_id, name, description, embedding_model,
-                         embedding_dimensions, chunk_size, chunk_overlap)
-                       VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id""",
-                    (org, name, description, embedding_model, dimensions, chunk_size, chunk_overlap),
+                    f"""INSERT INTO knowledge_bases (organization_id, name, description, embedding_model,
+                         embedding_dimensions, chunk_size, chunk_overlap{cols})
+                       VALUES (%s, %s, %s, %s, %s, %s, %s{marks}) RETURNING id""",  # noqa: S608 - whitelisted columns
+                    (
+                        org,
+                        name,
+                        description,
+                        embedding_model,
+                        dimensions,
+                        chunk_size,
+                        chunk_overlap,
+                        *extra.values(),
+                    ),
                 )
                 row = await cur.fetchone()
                 assert row is not None
@@ -80,6 +107,54 @@ class IngestionStore:
             raise DuplicateName(name) from exc
         assert kb is not None
         return kb
+
+    async def update_kb(
+        self, org: UUID, kb_id: UUID, changes: dict[str, Any]
+    ) -> tuple[dict[str, Any] | None, int]:
+        """Apply whitelisted changes. If the embedding model, its dimension or the text-search language
+        changed, every document is queued for re-indexing. Returns (kb, documents_requeued)."""
+        changes = {k: v for k, v in changes.items() if k in UPDATABLE}
+        try:
+            async with self.db.tenant(org) as conn:
+                cur = await conn.execute(
+                    "SELECT embedding_model, embedding_dimensions, text_search_config FROM knowledge_bases "
+                    "WHERE id = %s FOR UPDATE",
+                    (kb_id,),
+                )
+                before = await cur.fetchone()
+                if before is None:
+                    return None, 0
+                if changes:
+                    sets = ", ".join(f"{k} = %s" for k in changes)
+                    await conn.execute(
+                        f"UPDATE knowledge_bases SET {sets}, updated_at = now() WHERE id = %s",  # noqa: S608
+                        (*changes.values(), kb_id),
+                    )
+                requeued = 0
+                if any(k in changes and changes[k] != before[k] for k in REINDEX_TRIGGERS):
+                    requeued = await self._requeue_all(conn, org, kb_id)
+                return await self._kb(conn, kb_id), requeued
+        except UniqueViolation as exc:
+            raise DuplicateName(str(changes.get("name"))) from exc
+
+    async def _requeue_all(self, conn: AsyncConnection[DictRow], org: UUID, kb_id: UUID) -> int:
+        await conn.execute(
+            """UPDATE ingestion_jobs SET status = 'cancelled', finished_at = now()
+               WHERE status = 'queued' AND document_id IN (SELECT id FROM documents WHERE knowledge_base_id = %s)""",
+            (kb_id,),
+        )
+        cur = await conn.execute(
+            """INSERT INTO ingestion_jobs (organization_id, document_id, document_version, correlation_id)
+               SELECT %s, d.id, (SELECT max(v.version) FROM document_versions v WHERE v.document_id = d.id), 'reindex'
+               FROM documents d WHERE d.knowledge_base_id = %s
+                 AND EXISTS (SELECT 1 FROM document_versions v WHERE v.document_id = d.id)""",
+            (org, kb_id),
+        )
+        await conn.execute(
+            "UPDATE documents SET status = 'pending', updated_at = now() WHERE knowledge_base_id = %s",
+            (kb_id,),
+        )
+        return cur.rowcount
 
     async def _kb(self, conn: AsyncConnection[DictRow], kb_id: UUID) -> dict[str, Any] | None:
         cur = await conn.execute(f"SELECT {KB_COLUMNS} FROM knowledge_bases kb WHERE kb.id = %s", (kb_id,))  # noqa: S608
@@ -263,7 +338,7 @@ class IngestionStore:
                 """SELECT j.id AS job_id, j.document_id, j.document_version, j.attempts, j.max_attempts,
                           j.correlation_id, v.storage_key, v.mime_type, d.title,
                           kb.id AS knowledge_base_id, kb.embedding_model, kb.embedding_dimensions,
-                          kb.chunk_size, kb.chunk_overlap
+                          kb.chunk_size, kb.chunk_overlap, kb.text_search_config
                    FROM ingestion_jobs j
                    JOIN documents d ON d.id = j.document_id
                    JOIN document_versions v ON v.document_id = j.document_id AND v.version = j.document_version
@@ -309,8 +384,10 @@ class IngestionStore:
             async with conn.cursor() as cur2:
                 await cur2.executemany(
                     """INSERT INTO document_chunks (organization_id, knowledge_base_id, document_id, document_version,
-                         chunk_index, content, token_count, page_number, metadata, embedding, embedding_dim)
-                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s::vector, %s)""",
+                         chunk_index, content, token_count, page_number, metadata, embedding, embedding_dim,
+                         search_tsv)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s::vector, %s,
+                         setweight(to_tsvector(%s::regconfig, %s), 'A') || setweight(to_tsvector(%s::regconfig, %s), 'B'))""",
                     [
                         (
                             org,
@@ -324,6 +401,10 @@ class IngestionStore:
                             Jsonb({"headings": c.headings}),
                             vector_literal(v),
                             dim,
+                            ctx["text_search_config"],
+                            " ".join(c.headings),
+                            ctx["text_search_config"],
+                            c.content,
                         )
                         for c, v in zip(chunks, vectors, strict=True)
                     ],
@@ -371,21 +452,3 @@ class IngestionStore:
                 (code, message, job["document_id"]),
             )
             return "failed"
-
-    # ------------------------------------------------------------------ search (preview of v0.4)
-    async def search(
-        self, org: UUID, kb_id: UUID, dim: int, query_vector: list[float], k: int
-    ) -> list[dict[str, Any]]:
-        if dim not in SUPPORTED_DIMENSIONS:  # dim is interpolated below, so it must be one of these ints
-            raise ValueError("unsupported dimension")
-        vec = vector_literal(query_vector)
-        sql = f"""
-            SELECT c.id, c.chunk_index, c.content, c.page_number, c.metadata, c.document_version, d.id AS document_id, d.title,
-                   1 - (c.embedding::vector({dim}) <=> %s::vector({dim})) AS score
-            FROM document_chunks c JOIN documents d ON d.id = c.document_id
-            WHERE c.knowledge_base_id = %s AND c.embedding_dim = {dim}
-            ORDER BY c.embedding::vector({dim}) <=> %s::vector({dim})
-            LIMIT %s"""  # noqa: S608 - only a whitelisted integer is interpolated
-        async with self.db.tenant(org) as conn:
-            cur = await conn.execute(sql, (vec, kb_id, vec, k))
-            return list(await cur.fetchall())

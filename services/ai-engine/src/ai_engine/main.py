@@ -34,6 +34,8 @@ from ai_engine.observability import CorrelationIdMiddleware, configure_logging
 from ai_engine.rag.api import RagContext, build_rag_router
 from ai_engine.rag.service import RagService
 from ai_engine.rag.store import ConversationStore
+from ai_engine.retrieval.retriever import Retriever
+from ai_engine.retrieval.store import RetrievalStore
 
 log = logging.getLogger("ai_engine")
 
@@ -122,6 +124,7 @@ def create_app(
             app.state.rag = None
             if db is not None:
                 ingestion_store = IngestionStore(db)
+                retriever = Retriever(RetrievalStore(db), app.state.llm.service)
                 worker = IngestionWorker(
                     ingestion_store,
                     objects := LocalObjectStore(Path(settings.storage_dir)),
@@ -138,12 +141,13 @@ def create_app(
                     objects=objects,
                     models=app.state.llm.service,
                     worker=worker,
+                    retriever=retriever,
                     max_upload_bytes=settings.max_upload_mb * 1_048_576,
                     max_attempts=settings.ingestion_max_attempts,
                 )
                 conversations = ConversationStore(db)
                 app.state.rag = RagContext(
-                    service=RagService(ingestion_store, conversations, app.state.llm.service),
+                    service=RagService(retriever, conversations, app.state.llm.service),
                     conversations=conversations,
                     ingestion=ingestion_store,
                 )

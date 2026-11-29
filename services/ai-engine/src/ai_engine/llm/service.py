@@ -20,7 +20,7 @@ from uuid import UUID
 import anyio
 
 from ai_engine.llm.accounting import cost_usd, usage_or_estimate
-from ai_engine.llm.errors import ModelNotFound, ProviderError, ProviderTimeout
+from ai_engine.llm.errors import ModelNotFound, ProviderError, ProviderTimeout, RerankUnsupported
 from ai_engine.llm.providers.base import LLMProvider
 from ai_engine.llm.registry import ProviderRegistry
 from ai_engine.llm.stores import UsageRecord, UsageSink
@@ -251,6 +251,54 @@ class ModelService:
                     },
                 )
             return
+
+    # ------------------------------------------------------------------ reranking (cross-encoder APIs)
+    async def rerank(
+        self, org: UUID, model_id: str, query: str, documents: list[str], correlation_id: str
+    ) -> list[float]:
+        start = time.perf_counter()
+        provider_name = split_model_id(model_id)[0]
+        try:
+            provider_name, model_name, provider = await self._resolve(org, model_id)
+            rerank = getattr(provider, "rerank", None)
+            if rerank is None:
+                raise RerankUnsupported()
+            scores, reported = await rerank(model_name, query, documents)
+        except ProviderError as exc:
+            await self._record(
+                org,
+                UsageRecord(
+                    provider_name,
+                    model_id,
+                    "rerank",
+                    "error",
+                    error_type=exc.code,
+                    correlation_id=correlation_id,
+                ),
+            )
+            raise
+        usage = reported or Usage(
+            sum(len(d) // 4 + 1 for d in documents) + len(query) // 4, 0, estimated=True
+        )
+        cost = cost_usd(usage, provider.price(model_name))
+        await self._record(
+            org,
+            UsageRecord(
+                provider_name,
+                model_id,
+                "rerank",
+                "success",
+                usage.prompt_tokens,
+                0,
+                usage.estimated,
+                cost,
+                int((time.perf_counter() - start) * 1000),
+                None,
+                None,
+                correlation_id,
+            ),
+        )
+        return list(scores)
 
     # ------------------------------------------------------------------ embeddings
     async def embed(self, org: UUID, req: EmbeddingRequest, correlation_id: str) -> dict[str, Any]:
