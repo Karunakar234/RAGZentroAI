@@ -6,7 +6,9 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { type FormEvent, useRef, useState } from "react";
 
+import { TableView } from "@/components/document-explorer";
 import { fetchKnowledgeBases, fieldClass } from "@/components/knowledge-bases";
+import { SqlBlock } from "@/components/sql-block";
 import { fetchModels } from "@/components/playground";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -284,7 +286,14 @@ export function AgentRuns() {
                 {live.answer.citations.map((c) => (
                   <li key={c.source}><span className="font-medium text-fg">[{c.source}]</span> {c.url
                     ? <a className="text-accent underline" href={c.url} target="_blank" rel="noopener noreferrer nofollow">{c.title}</a>
-                    : citationLabel(c)}</li>
+                    : citationLabel(c)}
+                    {c.kind === "data" && (
+                      <>
+                        <TableView text={c.excerpt} />
+                        {c.sql && <SqlBlock sql={c.sql} label={`SQL behind ${c.source}`} />}
+                      </>
+                    )}
+                  </li>
                 ))}
               </ul>
             )}

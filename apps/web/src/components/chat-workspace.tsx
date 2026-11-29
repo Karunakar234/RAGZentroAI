@@ -8,6 +8,7 @@ import { useSearchParams } from "next/navigation";
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
 
 import { TableView } from "@/components/document-explorer";
+import { SqlBlock } from "@/components/sql-block";
 import { fetchKnowledgeBases, fieldClass } from "@/components/knowledge-bases";
 import { fetchModels } from "@/components/playground";
 import { Badge } from "@/components/ui/badge";
@@ -380,7 +381,10 @@ function SourceCard({ source, kbId }: { source: Citation; kbId: string }) {
         <Image src={`/api/documents/${source.document_id}/assets/${source.asset_id}`} alt={`Image behind ${source.source}`}
           width={320} height={200} unoptimized className="mb-1 max-h-40 w-auto rounded border border-glass-border object-contain" />
       )}
-      {source.modality === "table" ? <TableView text={source.excerpt} /> : <p className="line-clamp-5 whitespace-pre-wrap">{source.excerpt}</p>}
+      {source.modality === "table" || source.kind === "data"
+        ? <TableView text={source.excerpt} />
+        : <p className="line-clamp-5 whitespace-pre-wrap">{source.excerpt}</p>}
+      {source.kind === "data" && source.sql && <SqlBlock sql={source.sql} label={`SQL behind ${source.source}`} />}
       {source.grade && <p className="mt-1 text-[11px] text-muted">{source.grade}</p>}
       {source.graph_facts && source.graph_facts.length > 0 && (
         <ul className="mt-1 space-y-0.5 text-[11px] text-muted" aria-label={`Graph facts in ${source.source}`}>
@@ -397,6 +401,10 @@ function SourceCard({ source, kbId }: { source: Citation; kbId: string }) {
             </li>
           ))}
         </ul>
+      ) : source.kind === "data" ? (
+        <Link className="mt-1 inline-block text-accent underline" href={`/databases?kb=${source.knowledge_base_id ?? kbId}`}>
+          Open in Database Explorer
+        </Link>
       ) : source.kind === "web" && source.url ? (
         <a className="mt-1 inline-block break-all text-accent underline" href={source.url} target="_blank" rel="noopener noreferrer nofollow">
           {source.url}

@@ -91,7 +91,8 @@ class Source:
             "chunk_index": self.chunk_index,
             "page": self.page,
             "headings": self.headings,
-            "excerpt": self.content[:excerpt_chars],
+            # a query result is shown whole (it is already capped at 50 rows of 200-char cells)
+            "excerpt": self.content if self.kind == "data" else self.content[:excerpt_chars],
             "score": round(self.score, 4),
             "cited": self.cited,
             "knowledge_base_id": self.knowledge_base_id,

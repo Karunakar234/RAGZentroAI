@@ -238,3 +238,26 @@ test("sources read by OCR or described by a model are labelled and show their im
   await page.getByRole("button", { name: /Source S2/ }).first().click();
   await expect(page.getByText("OCR text", { exact: true }).first()).toBeVisible();
 });
+
+test("a query result is cited with its SQL and links to the Database Explorer", async ({ page }) => {
+  await mockApi(page);
+  const data = { source: "D1", chunk_id: "", document_id: "", document_version: 0, title: "Query result: sales", chunk_index: 0,
+    page: null, headings: [], excerpt: "| region | total |\n| --- | --- |\n| west | 20.0 |\n| east | 3.0 |", score: 1, cited: true,
+    kind: "data", sql: "SELECT region, sum(amount) AS total FROM sales GROUP BY region", knowledge_base_id: KB_ID };
+  await page.route(`**/api/knowledge-bases/${KB_ID}/chat`, (r) => r.fulfill({
+    headers: { "Content-Type": "text/event-stream" },
+    body: sse([
+      ["retrieval", { conversation_id: CONV_ID, user_message_id: "u1", standalone_query: "q", sources: [data] }],
+      ["start", { model: "ollama/qwen3:8b", provider: "ollama", attempts: [] }],
+      ["delta", { content: "West sold the most [D1]." }],
+      ["done", { status: "complete", citations: [data], message_id: "m1", model_called: true }],
+    ]),
+  }));
+  await page.goto("/chat");
+  await page.getByLabel("Question", { exact: true }).fill("Which region sold the most?");
+  await page.getByRole("button", { name: "Send question" }).click();
+  await page.getByRole("button", { name: /Source D1/ }).click();
+  await expect(page.getByLabel("SQL behind D1").first()).toHaveText("SELECT region, sum(amount) AS total FROM sales GROUP BY region");
+  await expect(page.getByRole("cell", { name: "west" }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open in Database Explorer" }).first()).toHaveAttribute("href", `/databases?kb=${KB_ID}`);
+});
