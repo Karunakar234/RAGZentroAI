@@ -2,16 +2,18 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BookOpenCheck, CircleStop, FileText, MessageSquarePlus, SendHorizontal, Trash2 } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
 
+import { TableView } from "@/components/document-explorer";
 import { fetchKnowledgeBases, fieldClass } from "@/components/knowledge-bases";
 import { fetchModels } from "@/components/playground";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
-import { type DocumentRow, getJson, send, STRATEGIES, type Strategy } from "@/lib/knowledge";
+import { type DocumentRow, getJson, MODALITY_LABEL, send, STRATEGIES, type Strategy } from "@/lib/knowledge";
 import { describeError, readProblem } from "@/lib/models";
 import {
   type Citation, citationLabel, type Conversation, type ConversationDetail, type CorrectiveTrace, describeCorrective,
@@ -369,7 +371,16 @@ function SourceCard({ source, kbId }: { source: Citation; kbId: string }) {
         <span className="truncate">{citationLabel(source)}</span>
         <span className="ml-auto">{source.score.toFixed(2)}</span>
       </p>
-      <p className="line-clamp-5 whitespace-pre-wrap">{source.excerpt}</p>
+      {source.modality && source.modality !== "text" && (
+        <p className="mb-1"><Badge tone={source.modality === "image_description" ? "warn" : "neutral"}>
+          {MODALITY_LABEL[source.modality]}{source.described_by ? ` by ${source.described_by}` : ""}
+        </Badge></p>
+      )}
+      {source.asset_id && source.document_id && (
+        <Image src={`/api/documents/${source.document_id}/assets/${source.asset_id}`} alt={`Image behind ${source.source}`}
+          width={320} height={200} unoptimized className="mb-1 max-h-40 w-auto rounded border border-glass-border object-contain" />
+      )}
+      {source.modality === "table" ? <TableView text={source.excerpt} /> : <p className="line-clamp-5 whitespace-pre-wrap">{source.excerpt}</p>}
       {source.grade && <p className="mt-1 text-[11px] text-muted">{source.grade}</p>}
       {source.graph_facts && source.graph_facts.length > 0 && (
         <ul className="mt-1 space-y-0.5 text-[11px] text-muted" aria-label={`Graph facts in ${source.source}`}>

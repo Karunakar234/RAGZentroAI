@@ -21,6 +21,10 @@ export interface Citation {
   graph_facts?: string[];
   /** v0.9: for topic summaries, the passages the summary was written from. */
   evidence?: { chunk_id: string; document_id: string; title: string; chunk_index: number; page: number | null }[];
+  /** v0.10: how the text was obtained, and the image it came from. */
+  modality?: "text" | "ocr" | "table" | "image_description";
+  asset_id?: string | null;
+  described_by?: string | null;
 }
 
 export interface CorrectiveTrace {

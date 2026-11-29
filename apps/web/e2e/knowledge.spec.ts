@@ -189,3 +189,61 @@ test("turning on the knowledge graph sends the graph model and unlocks the graph
   await expect(page.getByText("Saved. Re-indexing 1 document.")).toBeVisible();
   expect(patch).toMatchObject({ graph_model: "ollama/qwen3:8b", retrieval_strategy: "graph" });
 });
+
+// a real 2x2 PNG (the image route only serves PNG)
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==", "base64");
+const ASSET_ID = "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+
+test("a scanned document shows its media summary, page image, OCR and table chunks", async ({ page }) => {
+  await mockApi(page);
+  const scanned = doc({ title: "invoice.pdf", mime_type: "application/pdf",
+    media: { ocr_pages: 1, images: 0, tables: 1, ocr_images: 0, described: 0, skipped_images: 0, errors: 0 } });
+  await page.route(`**/api/knowledge-bases/${KB_ID}/documents`, (r) => r.fulfill({ json: { data: [scanned] } }));
+  await page.route(`**/api/documents/${DOC_ID}`, (r) => r.fulfill({ json: { ...scanned, versions: [], jobs: [] } }));
+  await page.route(`**/api/documents/${DOC_ID}/chunks**`, (r) => r.fulfill({ json: { data: [
+    { chunk_index: 0, content: "Invoice 4471\nTotal due 980 dollars", page_number: 1, token_count: 8, document_version: 1,
+      metadata: { headings: [], kind: "ocr", asset_id: ASSET_ID, ocr_confidence: 93.4, ocr_of: "page" } },
+    { chunk_index: 1, content: "| Item | Price |\n| --- | --- |\n| Widget | 12.50 |", page_number: 1, token_count: 9,
+      document_version: 1, metadata: { headings: [], kind: "table", table: { columns: ["Item", "Price"], first_row: 1, rows: 1 } } },
+  ] } }));
+  await page.route(`**/api/documents/${DOC_ID}/assets`, (r) => r.fulfill({ json: { data: [
+    { id: ASSET_ID, document_version: 1, kind: "page", page_number: 1, width: 1700, height: 2200, size_bytes: 9000 }] } }));
+  let imageRequested = false;
+  await page.route(`**/api/documents/${DOC_ID}/assets/${ASSET_ID}`, (r) => {
+    imageRequested = true;
+    return r.fulfill({ body: PNG, headers: { "Content-Type": "image/png" } });
+  });
+  await page.goto(`/knowledge/${KB_ID}`);
+  await page.getByRole("button", { name: /invoice\.pdf/ }).click();
+  await expect(page.getByLabel("Media")).toHaveText("1 scanned page read by OCR · 1 table");
+  await expect(page.getByRole("list", { name: "Images" }).getByRole("img", { name: "Scanned page 1" })).toBeVisible();
+  await expect.poll(() => imageRequested).toBe(true);
+  const chunks = page.getByRole("list", { name: "Chunks" });
+  await expect(chunks).toContainText("OCR text · 93% confidence");
+  await expect(chunks.getByRole("table").getByRole("columnheader", { name: "Price" })).toBeVisible();
+  await expect(chunks.getByRole("cell", { name: "12.50" })).toBeVisible();
+  const results = await new AxeBuilder({ page }).analyze();
+  expect(results.violations).toEqual([]);
+});
+
+test("OCR and image-description settings are sent and only vision models are offered", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/models", (r) => r.fulfill({ json: { ...MODELS, data: [...MODELS.data,
+    { id: "ollama/moondream", provider: "ollama", name: "moondream", local: true, context_length: 2048,
+      capabilities: { chat: true, streaming: true, embeddings: false, tools: false, vision: true, thinking: false } },
+    { id: "ollama/qwen3:8b", provider: "ollama", name: "qwen3:8b", local: true, context_length: 40960,
+      capabilities: { chat: true, streaming: true, embeddings: false, tools: true, vision: false, thinking: false } }] } }));
+  await page.route(`**/api/knowledge-bases/${KB_ID}/documents`, (r) => r.fulfill({ json: { data: [] } }));
+  let patch: Record<string, unknown> | null = null;
+  page.on("request", (req) => { if (req.method() === "PATCH") patch = req.postDataJSON() as Record<string, unknown>; });
+  await page.goto(`/knowledge/${KB_ID}`);
+  await page.getByText("Retrieval settings").click();
+  const vision = page.getByLabel("Vision model for image descriptions");
+  await expect(vision.locator("option")).toHaveText(["Off", "Describe with ollama/moondream"]);
+  await vision.selectOption("ollama/moondream");
+  await page.getByLabel("OCR for scans and images").selectOption("off");
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect(page.getByText("Saved. Re-indexing 1 document.")).toBeVisible();
+  expect(patch).toMatchObject({ vision_model: "ollama/moondream", ocr: "off" });
+});

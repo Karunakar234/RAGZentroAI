@@ -210,3 +210,31 @@ test("corrective checks, verification flags and web answers are shown", async ({
   const results = await new AxeBuilder({ page }).analyze();
   expect(results.violations).toEqual([]);
 });
+
+test("sources read by OCR or described by a model are labelled and show their image", async ({ page }) => {
+  await mockApi(page);
+  const ASSET = "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+  await page.route(`**/api/documents/${DOC_ID}/assets/${ASSET}`, (r) => r.fulfill({
+    body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==", "base64"),
+    headers: { "Content-Type": "image/png" } }));
+  const described = { ...SOURCE, source: "S1", title: "chart.png", excerpt: "A bar chart; Q3 is the tallest bar.",
+    modality: "image_description", asset_id: ASSET, described_by: "ollama/moondream" };
+  const ocrd = { ...SOURCE, source: "S2", title: "sign.png", excerpt: "Visitor parking is on level B2", modality: "ocr", asset_id: ASSET };
+  await page.route(`**/api/knowledge-bases/${KB_ID}/chat`, (r) => r.fulfill({
+    headers: { "Content-Type": "text/event-stream" },
+    body: sse([
+      ["retrieval", { conversation_id: CONV_ID, user_message_id: "u1", standalone_query: "q", sources: [described, ocrd] }],
+      ["start", { model: "ollama/qwen3:8b", provider: "ollama", attempts: [] }],
+      ["delta", { content: "According to a description of the chart, Q3 is tallest [S1]. Parking is on B2 [S2]." }],
+      ["done", { status: "complete", citations: [{ ...described, cited: true }, { ...ocrd, cited: true }], message_id: "m1", model_called: true }],
+    ]),
+  }));
+  await page.goto("/chat");
+  await page.getByLabel("Question", { exact: true }).fill("Which quarter was best, and where do visitors park?");
+  await page.getByRole("button", { name: "Send question" }).click();
+  await page.getByRole("button", { name: /Source S1/ }).first().click();
+  await expect(page.getByText("Generated image description by ollama/moondream").first()).toBeVisible();
+  await expect(page.getByRole("img", { name: "Image behind S1" }).first()).toBeVisible();
+  await page.getByRole("button", { name: /Source S2/ }).first().click();
+  await expect(page.getByText("OCR text", { exact: true }).first()).toBeVisible();
+});

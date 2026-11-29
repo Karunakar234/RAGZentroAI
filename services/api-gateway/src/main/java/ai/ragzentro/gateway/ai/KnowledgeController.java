@@ -180,6 +180,24 @@ public class KnowledgeController {
             principal.organizationId(), response);
     }
 
+    @GetMapping("/documents/{id}/assets")
+    @Operation(summary = "Images of a document: scanned pages and embedded or uploaded images (v0.10)")
+    public void assets(@AuthenticationPrincipal TenantPrincipal principal, @PathVariable("id") String id,
+                       HttpServletResponse response) throws IOException {
+        proxy.forward("GET", "/v1/documents/" + uuid(id, "Document id") + "/assets", null,
+            principal.organizationId(), response);
+    }
+
+    @GetMapping("/documents/{id}/assets/{assetId}")
+    @Operation(summary = "One image as PNG (always re-encoded by the server; served with nosniff and a sandbox CSP)")
+    public void asset(@AuthenticationPrincipal TenantPrincipal principal, @PathVariable("id") String id,
+                      @PathVariable("assetId") String assetId, HttpServletResponse response) throws IOException {
+        UUID doc = uuid(id, "Document id");
+        UUID asset = uuid(assetId, "Asset id");
+        response.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+        proxy.forward("GET", "/v1/documents/" + doc + "/assets/" + asset, null, principal.organizationId(), response);
+    }
+
     @DeleteMapping("/documents/{id}")
     @Operation(summary = "Delete a document, its chunks, versions and stored files")
     public void deleteDocument(@AuthenticationPrincipal TenantPrincipal principal, @PathVariable("id") String id,

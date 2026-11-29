@@ -18,6 +18,9 @@ export interface KnowledgeBase {
   rerank_method: "llm" | "api";
   /** v0.9: chat model that extracts entities and relations while indexing; null = no knowledge graph. */
   graph_model: string | null;
+  /** v0.10: OCR for scanned pages and images ("auto"), and a vision model that describes images. */
+  ocr?: "off" | "auto";
+  vision_model?: string | null;
   document_count: number;
   chunk_count: number;
   created_at: string;
@@ -49,7 +52,64 @@ export interface DocumentRow {
   job_max_attempts: number | null;
   graph_status?: "off" | "extracted" | "partial" | "failed";
   graph_chunks_failed?: number;
+  media?: MediaSummary;
 }
+
+/** What the media stage did for a document (v0.10). */
+export interface MediaSummary {
+  ocr_pages?: number;
+  images?: number;
+  ocr_images?: number;
+  described?: number;
+  skipped_images?: number;
+  tables?: number;
+  errors?: number;
+  ocr_unavailable?: boolean;
+}
+
+export type Modality = "text" | "ocr" | "table" | "image_description";
+
+export interface AssetRow {
+  id: string;
+  document_version: number;
+  kind: "image" | "page";
+  page_number: number | null;
+  width: number;
+  height: number;
+  size_bytes: number;
+}
+
+/** "2 scanned pages read by OCR · 1 table · 3 images (1 described)" ("" when nothing happened). */
+export function describeMedia(m: MediaSummary | undefined): string {
+  if (!m) return "";
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const parts: string[] = [];
+  if (m.ocr_pages) parts.push(`${plural(m.ocr_pages, "scanned page")} read by OCR`);
+  if (m.tables) parts.push(plural(m.tables, "table"));
+  if (m.images) {
+    const extra = [m.ocr_images ? `${m.ocr_images} with text` : "", m.described ? `${m.described} described` : ""].filter(Boolean);
+    parts.push(`${plural(m.images, "image")}${extra.length ? ` (${extra.join(", ")})` : ""}`);
+  }
+  if (m.skipped_images) parts.push(`${plural(m.skipped_images, "image")} skipped`);
+  if (m.errors) parts.push(`${plural(m.errors, "problem")} while reading images`);
+  if (m.ocr_unavailable) parts.push("OCR is not installed on the server");
+  return parts.join(" · ");
+}
+
+/** Rows of a table chunk rendered as "| a | b |" lines (the separator line is skipped). */
+export function parseTable(text: string): string[][] {
+  return text.split("\n")
+    .filter((line) => line.startsWith("|") && line.endsWith("|"))
+    .map((line) => line.slice(1, -1).split("|").map((c) => c.trim()))
+    .filter((cells) => !cells.every((c) => /^-+$/.test(c)));
+}
+
+export const MODALITY_LABEL: Record<Modality, string> = {
+  text: "Text",
+  ocr: "OCR text",
+  table: "Table",
+  image_description: "Generated image description",
+};
 
 export interface DocumentDetail extends DocumentRow {
   versions: { version: number; content_sha256: string; size_bytes: number; mime_type: string; created_at: string }[];
@@ -73,7 +133,14 @@ export interface ChunkRow {
   chunk_index: number;
   content: string;
   page_number: number | null;
-  metadata: { headings?: string[] };
+  metadata: {
+    headings?: string[];
+    kind?: Modality;
+    asset_id?: string;
+    ocr_confidence?: number;
+    described_by?: string;
+    table?: { columns: string[]; first_row: number; rows: number };
+  };
   token_count: number | null;
   document_version: number;
 }
@@ -142,14 +209,14 @@ export function cleanFilters(f: SearchFilters): SearchFilters {
   return out;
 }
 
-export const ACCEPTED_EXTENSIONS = [".pdf", ".docx", ".md", ".markdown", ".html", ".htm", ".txt"];
+export const ACCEPTED_EXTENSIONS = [".pdf", ".docx", ".md", ".markdown", ".html", ".htm", ".txt", ".png", ".jpg", ".jpeg"];
 export const MAX_UPLOAD_MB = 50;
 
 /** Client-side pre-check (the server re-validates by content). Returns an error message or null. */
 export function checkFile(file: { name: string; size: number }): string | null {
   const dot = file.name.lastIndexOf(".");
   const ext = dot >= 0 ? file.name.slice(dot).toLowerCase() : "";
-  if (!ACCEPTED_EXTENSIONS.includes(ext)) return `${file.name}: unsupported type (use PDF, DOCX, Markdown, HTML or text).`;
+  if (!ACCEPTED_EXTENSIONS.includes(ext)) return `${file.name}: unsupported type (use PDF, DOCX, Markdown, HTML, text, PNG or JPEG).`;
   if (file.size === 0) return `${file.name}: the file is empty.`;
   if (file.size > MAX_UPLOAD_MB * 1_048_576) return `${file.name}: larger than ${MAX_UPLOAD_MB} MB.`;
   return null;

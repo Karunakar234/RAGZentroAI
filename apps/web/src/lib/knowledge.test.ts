@@ -59,3 +59,23 @@ describe("search helpers", () => {
     expect(cleanFilters({ document_ids: [], heading: "  ", mime_types: ["application/pdf"] })).toEqual({ mime_types: ["application/pdf"] });
   });
 });
+
+describe("multimodal helpers (v0.10)", () => {
+  it("summarizes what the media stage did", async () => {
+    const { describeMedia } = await import("@/lib/knowledge");
+    expect(describeMedia(undefined)).toBe("");
+    expect(describeMedia({ ocr_pages: 0, images: 0, tables: 0, errors: 0 })).toBe("");
+    expect(describeMedia({ ocr_pages: 2, tables: 1, images: 3, ocr_images: 1, described: 2, skipped_images: 1, errors: 1 }))
+      .toBe("2 scanned pages read by OCR · 1 table · 3 images (1 with text, 2 described) · 1 image skipped · 1 problem while reading images");
+    expect(describeMedia({ ocr_unavailable: true })).toBe("OCR is not installed on the server");
+  });
+
+  it("parses table chunks and accepts images for upload", async () => {
+    const { parseTable, checkFile } = await import("@/lib/knowledge");
+    expect(parseTable("| Item | Price |\n| --- | --- |\n| Widget | 12.50 |")).toEqual([["Item", "Price"], ["Widget", "12.50"]]);
+    expect(parseTable("not a table")).toEqual([]);
+    expect(checkFile({ name: "scan.PNG", size: 10 })).toBeNull();
+    expect(checkFile({ name: "photo.jpeg", size: 10 })).toBeNull();
+    expect(checkFile({ name: "vector.svg", size: 10 })).toContain("unsupported type");
+  });
+});

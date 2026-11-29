@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, FileText, RefreshCw, Search, Trash2, Upload } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { type ChangeEvent, type DragEvent, type FormEvent, use, useState } from "react";
@@ -12,7 +13,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import {
-  ACCEPTED_EXTENSIONS, checkFile, type ChunkRow, cleanFilters, describeStatus, type DocumentDetail, type DocumentRow,
+  ACCEPTED_EXTENSIONS, type AssetRow, checkFile, type ChunkRow, cleanFilters, describeMedia, describeStatus, type DocumentDetail,
+  type DocumentRow, MODALITY_LABEL, parseTable,
   formatBytes, getJson, isInFlight, type KnowledgeBase, matchSummary, MAX_UPLOAD_MB, SEARCH_LANGUAGES, type SearchLanguage,
   type SearchResult, send, STRATEGIES, type Strategy, uploadFile,
 } from "@/lib/knowledge";
@@ -194,6 +196,11 @@ function DocumentPanel({ docId, onDeleted, onChanged }: { docId: string; onDelet
     queryFn: () => getJson<{ data: ChunkRow[] }>(`/api/documents/${docId}/chunks?limit=50`).then((r) => r.data),
     enabled: doc.data?.status === "indexed",
   });
+  const assets = useQuery({
+    queryKey: ["assets", docId, doc.data?.indexed_at],
+    queryFn: () => getJson<{ data: AssetRow[] }>(`/api/documents/${docId}/assets`).then((r) => r.data),
+    enabled: doc.data?.status === "indexed",
+  });
   const reindex = useMutation({ mutationFn: () => send(`/api/documents/${docId}/reindex`, "POST"), onSuccess: onChanged });
   const remove = useMutation({ mutationFn: () => send(`/api/documents/${docId}`, "DELETE"), onSuccess: onDeleted });
   const d = doc.data;
@@ -205,6 +212,7 @@ function DocumentPanel({ docId, onDeleted, onChanged }: { docId: string; onDelet
         <>
           <CardTitle className="truncate">{d.title}</CardTitle>
           <CardDescription>{describeStatus(d)}</CardDescription>
+          {describeMedia(d.media) && <p className="mt-1 text-xs text-muted" aria-label="Media">{describeMedia(d.media)}</p>}
           <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
             <dt className="text-muted">Version</dt><dd>{d.version} of {d.versions.length}</dd>
             <dt className="text-muted">Size</dt><dd>{formatBytes(d.size_bytes)}</dd>
@@ -227,17 +235,40 @@ function DocumentPanel({ docId, onDeleted, onChanged }: { docId: string; onDelet
               <li key={j.id}>v{j.document_version} · {j.status} · attempt {j.attempts}/{j.max_attempts}{j.error_message ? ` · ${j.error_message}` : ""}</li>
             ))}
           </ul>
+          {assets.data && assets.data.length > 0 && (
+            <>
+              <h3 className="mt-4 text-xs font-semibold">Images ({assets.data.length})</h3>
+              <ul className="mt-1 grid grid-cols-3 gap-2" aria-label="Images">
+                {assets.data.map((a) => (
+                  <li key={a.id}>
+                    <a href={`/api/documents/${docId}/assets/${a.id}`} target="_blank" rel="noopener noreferrer"
+                      className="block rounded-lg border border-glass-border p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50">
+                      <Image src={`/api/documents/${docId}/assets/${a.id}`} alt={a.kind === "page" ? `Scanned page ${a.page_number}` : `Image${a.page_number ? ` on page ${a.page_number}` : ""}`}
+                        width={a.width} height={a.height} unoptimized className="h-20 w-full object-contain" />
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
           {chunks.data && (
             <>
               <h3 className="mt-4 text-xs font-semibold">Chunks ({d.chunk_count}{d.chunk_count > chunks.data.length ? `, first ${chunks.data.length} shown` : ""})</h3>
               <ol className="mt-1 max-h-96 space-y-2 overflow-y-auto pr-1" tabIndex={0} aria-label="Chunks">
                 {chunks.data.map((c) => (
                   <li key={c.chunk_index} className="rounded-lg border border-glass-border p-2 text-xs">
-                    <p className="mb-1 text-muted">
+                    <p className="mb-1 flex flex-wrap items-center gap-1 text-muted">
                       #{c.chunk_index}{c.page_number ? ` · page ${c.page_number}` : ""}
                       {c.metadata.headings?.length ? ` · ${c.metadata.headings.join(" › ")}` : ""}
+                      {c.metadata.kind && c.metadata.kind !== "text" && (
+                        <Badge tone={c.metadata.kind === "image_description" ? "warn" : "neutral"}>
+                          {MODALITY_LABEL[c.metadata.kind]}
+                          {c.metadata.kind === "ocr" && c.metadata.ocr_confidence ? ` · ${Math.round(c.metadata.ocr_confidence)}% confidence` : ""}
+                          {c.metadata.described_by ? ` · ${c.metadata.described_by}` : ""}
+                        </Badge>
+                      )}
                     </p>
-                    <p className="whitespace-pre-wrap break-words">{c.content}</p>
+                    {c.metadata.kind === "table" ? <TableView text={c.content} /> : <p className="whitespace-pre-wrap break-words">{c.content}</p>}
                   </li>
                 ))}
               </ol>
@@ -246,6 +277,20 @@ function DocumentPanel({ docId, onDeleted, onChanged }: { docId: string; onDelet
         </>
       )}
     </Card>
+  );
+}
+
+/** A chunk of a table (rendered as "| a | b |" rows by the engine) shown as an HTML table. */
+export function TableView({ text }: { text: string }) {
+  const rows = parseTable(text);
+  if (rows.length < 2) return <p className="whitespace-pre-wrap break-words">{text}</p>;
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-left text-xs">
+        <thead><tr>{rows[0].map((h, i) => <th key={i} scope="col" className="border-b border-glass-border px-1 py-0.5 font-semibold">{h}</th>)}</tr></thead>
+        <tbody>{rows.slice(1).map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className="px-1 py-0.5">{c}</td>)}</tr>)}</tbody>
+      </table>
+    </div>
   );
 }
 
@@ -322,14 +367,17 @@ function RetrievalSettings({ kb, onSaved }: { kb: KnowledgeBase; onSaved: () => 
   const models = useQuery({ queryKey: ["models"], queryFn: fetchModels, staleTime: 30_000 });
   const chatModels = (models.data?.data ?? []).filter((m) => m.capabilities.chat);
   const embedModels = (models.data?.data ?? []).filter((m) => m.capabilities.embeddings);
+  const visionModels = (models.data?.data ?? []).filter((m) => m.capabilities.chat && m.capabilities.vision);
   const [form, setForm] = useState({
     retrieval_strategy: kb.retrieval_strategy, vector_weight: String(kb.vector_weight), keyword_weight: String(kb.keyword_weight),
     rerank_model: kb.rerank_model ?? "", rerank_method: kb.rerank_method, text_search_config: kb.text_search_config,
     embedding_model: kb.embedding_model, graph_model: kb.graph_model ?? "",
+    ocr: kb.ocr ?? "auto", vision_model: kb.vision_model ?? "",
   });
   const [message, setMessage] = useState<string | null>(null);
   const reindexes = form.embedding_model !== kb.embedding_model || form.text_search_config !== kb.text_search_config
-    || (form.graph_model !== (kb.graph_model ?? "") && form.graph_model !== "");
+    || (form.graph_model !== (kb.graph_model ?? "") && form.graph_model !== "")
+    || form.ocr !== (kb.ocr ?? "auto") || form.vision_model !== (kb.vision_model ?? "");
   const save = useMutation({
     mutationFn: async () => {
       const body: Record<string, unknown> = {
@@ -339,6 +387,8 @@ function RetrievalSettings({ kb, onSaved }: { kb: KnowledgeBase; onSaved: () => 
       if (form.text_search_config !== kb.text_search_config) body.text_search_config = form.text_search_config;
       if (form.embedding_model !== kb.embedding_model) body.embedding_model = form.embedding_model;
       if (form.graph_model !== (kb.graph_model ?? "")) body.graph_model = form.graph_model || null;
+      if (form.ocr !== (kb.ocr ?? "auto")) body.ocr = form.ocr;
+      if (form.vision_model !== (kb.vision_model ?? "")) body.vision_model = form.vision_model || null;
       return (await (await send(`/api/knowledge-bases/${kb.id}`, "PATCH", body)).json()) as { documents_requeued: number };
     },
     onSuccess: async (r) => {
@@ -350,7 +400,7 @@ function RetrievalSettings({ kb, onSaved }: { kb: KnowledgeBase; onSaved: () => 
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (reindexes && !window.confirm("Changing the embedding model, language or knowledge-graph model re-indexes every document in this knowledge base. Continue?")) return;
+    if (reindexes && !window.confirm("Changing the embedding model, language, knowledge-graph model, OCR or image descriptions re-indexes every document in this knowledge base. Continue?")) return;
     save.mutate();
   }
 
@@ -373,6 +423,23 @@ function RetrievalSettings({ kb, onSaved }: { kb: KnowledgeBase; onSaved: () => 
           </select>
           <span id="graph-model-hint" className="mt-1 block">One model call per passage while indexing. Turning it on processes every document again; turning it off removes the graph.</span>
         </label>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="block text-xs text-muted">OCR
+            <select className={cn(fieldClass, "mt-1")} value={form.ocr} aria-label="OCR for scans and images"
+              onChange={(e) => setForm({ ...form, ocr: e.target.value as "off" | "auto" })}>
+              <option value="auto">Read scanned pages and images</option>
+              <option value="off">Off</option>
+            </select>
+          </label>
+          <label className="block text-xs text-muted">Image descriptions
+            <select className={cn(fieldClass, "mt-1")} value={form.vision_model} aria-label="Vision model for image descriptions"
+              onChange={(e) => setForm({ ...form, vision_model: e.target.value })}>
+              <option value="">Off</option>
+              {form.vision_model && !visionModels.some((m) => m.id === form.vision_model) && <option value={form.vision_model}>{form.vision_model}</option>}
+              {visionModels.map((m) => <option key={m.id} value={m.id}>Describe with {m.id}</option>)}
+            </select>
+          </label>
+        </div>
         <div className="grid grid-cols-2 gap-2">
           <label className="block text-xs text-muted">Semantic weight
             <input type="number" min={0} max={10} step={0.1} required className={cn(fieldClass, "mt-1")} value={form.vector_weight} onChange={(e) => setForm({ ...form, vector_weight: e.target.value })} />

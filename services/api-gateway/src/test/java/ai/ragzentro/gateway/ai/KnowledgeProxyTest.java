@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.io.IOException;
@@ -57,8 +58,10 @@ class KnowledgeProxyTest {
                 ex.getRequestHeaders().forEach((k, v) -> LAST.put("h:" + k.toLowerCase(), String.join(",", v)));
                 boolean upload = ex.getRequestURI().getPath().endsWith("/documents") && "POST".equals(ex.getRequestMethod());
                 int code = upload ? 202 : 200;
-                byte[] bytes = ("{\"ok\":true,\"bytes\":" + BODY.get("body").length + "}").getBytes(StandardCharsets.UTF_8);
-                ex.getResponseHeaders().set("Content-Type", "application/json");
+                boolean image = ex.getRequestURI().getPath().contains("/assets/");
+                byte[] bytes = image ? new byte[] {(byte) 0x89, 'P', 'N', 'G', 1, 2, 3}
+                    : ("{\"ok\":true,\"bytes\":" + BODY.get("body").length + "}").getBytes(StandardCharsets.UTF_8);
+                ex.getResponseHeaders().set("Content-Type", image ? "image/png" : "application/json");
                 ex.sendResponseHeaders(code, bytes.length);
                 ex.getResponseBody().write(bytes);
                 ex.close();
@@ -185,6 +188,27 @@ class KnowledgeProxyTest {
         assertThat(LAST.get("method")).isEqualTo("DELETE");
         mvc.perform(delete("/api/v1/knowledge-bases/" + KB).header("Authorization", auth())).andExpect(status().isOk());
         assertThat(LAST.get("uri")).isEqualTo("/v1/knowledge-bases/" + KB);
+    }
+
+    @Test
+    void imagesAreForwardedAsPngWithASandboxPolicy() throws Exception {
+        String doc = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+        String asset = "9e0f1a2b-3c4d-4e5f-8a6b-7c8d9e0f1a2b";
+        mvc.perform(get("/api/v1/documents/" + doc + "/assets").header("Authorization", auth()))
+            .andExpect(status().isOk());
+        assertThat(LAST.get("uri")).isEqualTo("/v1/documents/" + doc + "/assets");
+        byte[] png = mvc.perform(get("/api/v1/documents/" + doc + "/assets/" + asset).header("Authorization", auth()))
+            .andExpect(status().isOk())
+            .andExpect(header().string("Content-Type", "image/png"))
+            .andExpect(header().string("Content-Security-Policy", "default-src 'none'; sandbox"))
+            .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+            .andReturn().getResponse().getContentAsByteArray();
+        assertThat(png).containsExactly((byte) 0x89, 'P', 'N', 'G', 1, 2, 3);
+        assertThat(LAST.get("uri")).isEqualTo("/v1/documents/" + doc + "/assets/" + asset);
+        mvc.perform(get("/api/v1/documents/" + doc + "/assets/../../etc").header("Authorization", auth()))
+            .andExpect(status().is4xxClientError());
+        mvc.perform(get("/api/v1/documents/" + doc + "/assets/nope").header("Authorization", auth()))
+            .andExpect(status().isBadRequest());
     }
 
     @Test
