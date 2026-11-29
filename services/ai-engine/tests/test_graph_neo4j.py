@@ -156,7 +156,9 @@ def env(tmp_path: Path) -> Iterator[Any]:
 def neo4j_count(env: Any, org: str, kb: str) -> int:
     g = env.c.app.state.graph_neo4j
     rows = env.c.portal.call(
-        g.query, "MATCH (e:Entity {org: $org, kb: $kb}) RETURN count(e) AS n", org=org, kb=kb
+        functools.partial(
+            g.query, "MATCH (e:Entity {org: $org, kb: $kb}) RETURN count(e) AS n", org=org, kb=kb
+        )
     )
     return int(rows[0]["n"])
 
