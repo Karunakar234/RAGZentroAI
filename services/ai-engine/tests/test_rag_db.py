@@ -164,7 +164,12 @@ def by_name(evts: list[tuple[str, dict[str, Any]]], name: str) -> dict[str, Any]
     return next(d for e, d in evts if e == name)
 
 
-def make_rag_env(tmp_path: Path, model: "ScriptedModel | None" = None, **overrides: Any) -> Iterator[RagEnv]:
+def make_rag_env(
+    tmp_path: Path,
+    model: "ScriptedModel | None" = None,
+    agent_tools: Callable[[], list[Any]] | None = None,
+    **overrides: Any,
+) -> Iterator[RagEnv]:
     assert DB_URL
     settings = Settings(
         environment="test",
@@ -179,7 +184,7 @@ def make_rag_env(tmp_path: Path, model: "ScriptedModel | None" = None, **overrid
     )
     model = model or ScriptedModel()
     client = httpx.AsyncClient(transport=router({"ollama.local": model, **getattr(model, "extra_hosts", {})}))
-    app = create_app(settings, checks=[], http_client=client, resolver=fake_resolver)
+    app = create_app(settings, checks=[], http_client=client, resolver=fake_resolver, agent_tools=agent_tools)
     with TestClient(app) as c:
         e = RagEnv(c, tmp_path / "storage", model)
         e.model = model

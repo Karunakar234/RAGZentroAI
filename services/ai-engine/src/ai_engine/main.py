@@ -5,7 +5,7 @@ Run locally:  uv run uvicorn ai_engine.main:app --reload --port 8001
 
 import hmac
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Literal
@@ -17,6 +17,10 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from ai_engine import __version__
+from ai_engine.agents.api import AgentContext, build_agent_router
+from ai_engine.agents.runner import AgentService
+from ai_engine.agents.store import AgentStore
+from ai_engine.agents.tools import Tool
 from ai_engine.config import Settings, get_settings
 from ai_engine.corrective.web import SearxngSearch
 from ai_engine.db import Database
@@ -70,8 +74,10 @@ def create_app(
     usage_sink: UsageSink | None = None,
     http_client: httpx.AsyncClient | None = None,
     resolver: Resolver = system_resolver,
+    agent_tools: Callable[[], list[Tool]] | None = None,
 ) -> FastAPI:
-    """Build the app. Tests inject fakes; production wires PostgreSQL-backed stores."""
+    """Build the app. Tests inject fakes; production wires PostgreSQL-backed stores. `agent_tools` adds
+    extra agent tools (tests only today); side-effecting ones still require a human approval."""
     settings = settings or get_settings()
     settings.validate_for_runtime()
     configure_logging(settings.log_level)
@@ -123,6 +129,7 @@ def create_app(
             # Ingestion needs the real database (it is disabled when tests inject in-memory stores).
             app.state.ingestion = None
             app.state.rag = None
+            app.state.agents = None
             if db is not None:
                 ingestion_store = IngestionStore(db)
                 retriever = Retriever(RetrievalStore(db), app.state.llm.service)
@@ -147,17 +154,29 @@ def create_app(
                     max_attempts=settings.ingestion_max_attempts,
                 )
                 conversations = ConversationStore(db)
+                web = (
+                    SearxngSearch(settings.web_search_url, llm_client, resolver, allow_private)
+                    if settings.web_search_url
+                    else None
+                )
                 app.state.rag = RagContext(
-                    service=RagService(
-                        retriever,
-                        conversations,
-                        app.state.llm.service,
-                        web=SearxngSearch(settings.web_search_url, llm_client, resolver, allow_private)
-                        if settings.web_search_url
-                        else None,
-                    ),
+                    service=RagService(retriever, conversations, app.state.llm.service, web=web),
                     conversations=conversations,
                     ingestion=ingestion_store,
+                )
+                agent_store = AgentStore(db)
+                app.state.agents = AgentContext(
+                    service=AgentService(
+                        agent_store,
+                        ingestion_store,
+                        retriever,
+                        app.state.llm.service,
+                        web=web,
+                        extra_tools=agent_tools,
+                    ),
+                    store=agent_store,
+                    ingestion=ingestion_store,
+                    web_available=web is not None,
                 )
                 if settings.ingestion_workers > 0:
                     await worker.start()
@@ -234,6 +253,7 @@ def create_app(
     app.include_router(build_router(require_internal_token))
     app.include_router(build_ingestion_router(require_internal_token))
     app.include_router(build_rag_router(require_internal_token))
+    app.include_router(build_agent_router(require_internal_token))
     return app
 
 

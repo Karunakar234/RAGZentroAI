@@ -1,0 +1,222 @@
+"""Agent tools. The allow-list is fixed in code: the model can only pick from it, and every tool's input is
+validated before it runs. All shipped tools are read-only; a tool marked `side_effects=True` is never
+executed without a recorded human approval (see runner.py)."""
+
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from typing import Any
+from uuid import UUID
+
+from pydantic import BaseModel, Field, ValidationError
+
+from ai_engine.ingestion.store import IngestionStore
+from ai_engine.rag.prompt import neutralize
+from ai_engine.retrieval.retriever import Params, Retriever, Target, is_evidence, search_many
+
+OBS_PASSAGE_CHARS = 500
+EVIDENCE_CHARS = 2000
+
+
+class SearchInput(BaseModel):
+    query: str = Field(min_length=2, max_length=500)
+    strategy: str | None = Field(default=None, pattern="^(vector|keyword|hybrid)$")
+    k: int = Field(default=4, ge=1, le=8)
+
+
+class ListInput(BaseModel):
+    pass
+
+
+class ReadInput(BaseModel):
+    document_id: UUID
+    offset: int = Field(default=0, ge=0, le=10_000)
+    limit: int = Field(default=4, ge=1, le=8)
+
+
+class WebInput(BaseModel):
+    query: str = Field(min_length=2, max_length=300)
+
+
+@dataclass
+class ToolResult:
+    observation: str  # what the model sees (untrusted content neutralized)
+    evidence: list[dict[str, Any]] = field(default_factory=list)  # passages usable for the final answer
+
+
+@dataclass
+class Tool:
+    name: str
+    description: str
+    input_model: type[BaseModel]
+    run: Callable[[Any], Awaitable[ToolResult]]
+    side_effects: bool = False
+
+    def describe(self) -> str:
+        fields = ", ".join(
+            f'"{n}": {getattr(f.annotation, "__name__", str(f.annotation))}'
+            + ("" if f.is_required() else " (optional)")
+            for n, f in self.input_model.model_fields.items()
+        )
+        return f"- {self.name}: {self.description} Input: {{{fields}}}"
+
+    def parse(self, raw: Any) -> BaseModel:
+        return self.input_model.model_validate(raw if isinstance(raw, dict) else {})
+
+
+def _evidence(h: dict[str, Any], kind: str = "document") -> dict[str, Any]:
+    return {
+        "kind": kind,
+        "chunk_id": str(h.get("id", "")),
+        "document_id": str(h.get("document_id", "")),
+        "document_version": int(h.get("document_version") or 0),
+        "title": h.get("title", ""),
+        "chunk_index": int(h.get("chunk_index") or 0),
+        "page": h.get("page_number"),
+        "headings": list(((h.get("metadata") or {}).get("headings")) or []),
+        "content": str(h.get("content", ""))[:EVIDENCE_CHARS],
+        "score": float(h.get("score") or 0.0),
+        "knowledge_base_id": h.get("knowledge_base_id"),
+        "url": h.get("url"),
+    }
+
+
+def _passages(evidence: list[dict[str, Any]], first_id: int) -> str:
+    lines = []
+    for i, e in enumerate(evidence, start=first_id):
+        where = " > ".join(e["headings"]) if e["headings"] else ""
+        body = neutralize(e["content"][:OBS_PASSAGE_CHARS], "observation")
+        lines.append(
+            f"[P{i}] {neutralize(e['title'], 'observation')}{' > ' + where if where else ''}: {body}"
+        )
+    return "\n".join(lines)
+
+
+class Toolbox:
+    """The tools of one run, bound to its organization and knowledge base."""
+
+    def __init__(
+        self,
+        org: UUID,
+        kb: dict[str, Any],
+        retriever: Retriever,
+        ingestion: IngestionStore,
+        min_score: float,
+        cid: str,
+        web: Any = None,
+    ) -> None:
+        self.org, self.kb, self.retriever, self.ingestion = org, kb, retriever, ingestion
+        self.min_score, self.cid, self.web = min_score, cid, web
+        self.passage_counter = 0
+        self.tools: dict[str, Tool] = {
+            t.name: t
+            for t in [
+                Tool(
+                    "search",
+                    "Search the knowledge base for passages relevant to a query.",
+                    SearchInput,
+                    self._search,
+                ),
+                Tool(
+                    "list_documents",
+                    "List the documents in the knowledge base (titles and ids).",
+                    ListInput,
+                    self._list,
+                ),
+                Tool(
+                    "read_document",
+                    "Read consecutive passages of one document by its id.",
+                    ReadInput,
+                    self._read,
+                ),
+            ]
+        }
+        if web is not None:
+            self.tools["web_search"] = Tool(
+                "web_search",
+                "Search the public web (only when documents lack the answer).",
+                WebInput,
+                self._web,
+            )
+
+    def register(self, tool: Tool) -> None:
+        """Extension point (tests, future connectors). Side-effecting tools still go through approvals."""
+        self.tools[tool.name] = tool
+
+    def describe(self) -> str:
+        return "\n".join(t.describe() for t in self.tools.values())
+
+    def validate(self, name: str, raw: Any) -> tuple[Tool, BaseModel] | str:
+        tool = self.tools.get(name)
+        if tool is None:
+            return f'Unknown tool {name!r}. Available tools: {", ".join(self.tools)} (or action "answer").'
+        try:
+            return tool, tool.parse(raw)
+        except ValidationError as exc:
+            problems = "; ".join(
+                f"{'.'.join(str(p) for p in e['loc']) or 'input'}: {e['msg']}" for e in exc.errors()
+            )
+            return f"Invalid input for {name}: {problems}"
+
+    def _number(self, evidence: list[dict[str, Any]]) -> str:
+        text = _passages(evidence, self.passage_counter + 1)
+        self.passage_counter += len(evidence)
+        return text
+
+    async def _search(self, args: SearchInput) -> ToolResult:
+        params = Params.for_kb(self.kb, strategy=args.strategy, k=args.k)
+        if params.strategy == "hybrid_rerank":
+            params.strategy = "hybrid"  # reranking is a chat feature; the agent iterates instead
+        hits, _ = await search_many(
+            self.retriever, self.org, [Target(self.kb, params)], [args.query], args.k, self.cid
+        )
+        evidence = [_evidence(h) for h in hits if is_evidence(h, self.min_score)]
+        if not evidence:
+            return ToolResult("No relevant passages found. Try other words, or list the documents.")
+        return ToolResult(self._number(evidence), evidence)
+
+    async def _list(self, args: ListInput) -> ToolResult:
+        docs = await self.ingestion.list_documents(self.org, self.kb["id"])
+        if not docs:
+            return ToolResult("The knowledge base has no documents.")
+        lines = [
+            f"- {neutralize(d['title'], 'observation')} "
+            f"(id {d['id']}, {d['chunk_count']} passages, {d['status']})"
+            for d in docs[:50]
+        ]
+        return ToolResult("\n".join(lines))
+
+    async def _read(self, args: ReadInput) -> ToolResult:
+        doc = await self.ingestion.get_document(self.org, args.document_id)
+        if doc is None or str(doc["knowledge_base_id"]) != str(self.kb["id"]):
+            return ToolResult("No such document in this knowledge base.")
+        rows = await self.ingestion.chunks(self.org, args.document_id, args.limit, args.offset)
+        evidence = [
+            _evidence(
+                {
+                    **r,
+                    "id": f"{args.document_id}:{r['chunk_index']}",
+                    "document_id": args.document_id,
+                    "title": doc["title"],
+                    "score": 0.0,
+                    "page_number": r["page_number"],
+                    "knowledge_base_id": str(self.kb["id"]),
+                }
+            )
+            for r in rows
+        ]
+        if not evidence:
+            return ToolResult("No passages at that offset.")
+        return ToolResult(self._number(evidence), evidence)
+
+    async def _web(self, args: WebInput) -> ToolResult:
+        try:
+            results = await self.web.search(args.query)
+        except Exception:
+            return ToolResult("Web search is unavailable.")
+        evidence = [
+            _evidence({"id": r.url, "title": r.title, "content": r.snippet, "url": r.url}, kind="web")
+            for r in results
+        ]
+        if not evidence:
+            return ToolResult("No web results.")
+        return ToolResult(self._number(evidence), evidence)

@@ -286,6 +286,48 @@ BEGIN
   END;
 END $$;
 
+-- 22. agent runs, steps and approvals are tenant-isolated; one pending approval per run
+SET app.current_org = '00000000-0000-0000-0000-00000000000a';
+INSERT INTO knowledge_bases (id, organization_id, name, embedding_model, embedding_dimensions)
+  VALUES ('00000000-0000-0000-0000-0000000000a9', '00000000-0000-0000-0000-00000000000a', 'agent kb', 'ollama/x', 384);
+INSERT INTO agent_runs (id, organization_id, knowledge_base_id, question, model, budgets)
+  VALUES ('00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-00000000000a',
+          '00000000-0000-0000-0000-0000000000a9', 'q', 'ollama/qwen3:8b', '{"max_steps": 6}');
+INSERT INTO agent_steps (id, organization_id, run_id, step_no, kind, tool, input, status)
+  VALUES ('00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-00000000000a',
+          '00000000-0000-0000-0000-0000000000e1', 1, 'tool_call', 'send_email', '{}', 'awaiting_approval');
+INSERT INTO agent_approvals (organization_id, run_id, step_id, tool, input)
+  VALUES ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000e1',
+          '00000000-0000-0000-0000-0000000000e2', 'send_email', '{}');
+DO $$
+BEGIN
+  BEGIN
+    INSERT INTO agent_approvals (organization_id, run_id, step_id, tool, input)
+      VALUES ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000e1',
+              '00000000-0000-0000-0000-0000000000e2', 'send_email', '{}');
+    RAISE EXCEPTION 'two pending approvals accepted for one run';
+  EXCEPTION WHEN unique_violation THEN NULL;
+  END;
+  BEGIN
+    UPDATE agent_approvals SET status = 'approved' WHERE run_id = '00000000-0000-0000-0000-0000000000e1';
+    RAISE EXCEPTION 'decision without decided_at accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+END $$;
+SET app.current_org = '00000000-0000-0000-0000-00000000000b';
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM agent_runs) + (SELECT count(*) FROM agent_steps) + (SELECT count(*) FROM agent_approvals) <> 0 THEN
+    RAISE EXCEPTION 'tenant B can see tenant A agent runs';
+  END IF;
+  BEGIN
+    INSERT INTO agent_steps (organization_id, run_id, step_no, kind, status)
+      VALUES ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000000e1', 9, 'stop', 'ok');
+    RAISE EXCEPTION 'step attached to a foreign run';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  END;
+END $$;
+
 -- 18. conversations and messages are tenant-isolated, and cascade with their knowledge base
 SET app.current_org = '00000000-0000-0000-0000-00000000000a';
 INSERT INTO conversations (id, organization_id, knowledge_base_id, title, model)
