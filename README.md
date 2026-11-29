@@ -6,14 +6,13 @@ RAGZentro AI is an open-source, local-first platform for retrieval-augmented gen
 
 [![CI](https://github.com/Karunakar234/RAGZentroAI/actions/workflows/ci.yml/badge.svg)](https://github.com/Karunakar234/RAGZentroAI/actions/workflows/ci.yml)
 
-> **Status: v0.8.0 — Agentic RAG (verified).** Ask questions about your documents in the AI Chat, or give a task to the research agent on the Agent Runs page:
-> - The agent searches and reads your documents step by step with read-only tools, within hard budgets (steps, model calls, tokens, cost, time), and every step is saved.
-> - Repeated calls are refused, and any future action with side effects waits for a person's approval.
+> **Status: v0.9.0 — GraphRAG (verified).** Ask questions about your documents in the AI Chat, give tasks to the research agent, or explore the knowledge graph:
+> - With a graph model set, indexing extracts the people, teams, projects and other entities each passage names and the facts linking them. Every fact cites the passage that states it.
+> - Graph retrieval follows those facts across documents for multi-hop questions, and topic summaries answer questions about the whole collection.
+> - The research agent searches and reads your documents step by step within hard budgets, with every step saved; side effects would wait for your approval.
 > - Answers cite their passages, say so when the documents don't cover a question, and each cited statement is checked against its sources.
-> - Chat grades retrieved passages, retries with a rewritten query when evidence is missing, splits multi-part questions and can search several knowledge bases.
-> - Web search can fill gaps if you enable it, and is always labelled.
 >
-> GraphRAG arrives in v0.9. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) and [ROADMAP.md](ROADMAP.md).
+> Multimodal RAG (images, tables, OCR) arrives in v0.10. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) and [ROADMAP.md](ROADMAP.md).
 
 ## Architecture at a glance
 ```
@@ -64,6 +63,13 @@ curl -N http://localhost:8080/api/v1/knowledge-bases/$KB/agent-runs -H "Authoriz
   -H "Content-Type: application/json" \
   -d '{"question":"Compare the refund and shipping policies","model":"ollama/qwen3:8b","budgets":{"max_steps":6,"max_seconds":120}}'
 curl http://localhost:8080/api/v1/agent-runs/$RUN -H "Authorization: Bearer $RAGZ_API_KEY"
+
+# Turn on the knowledge graph (re-indexes), then search across facts and browse entities
+curl -X PATCH http://localhost:8080/api/v1/knowledge-bases/$KB -H "Authorization: Bearer $RAGZ_API_KEY" \
+  -H "Content-Type: application/json" -d '{"graph_model":"ollama/qwen3:8b"}'
+curl http://localhost:8080/api/v1/knowledge-bases/$KB/search -H "Authorization: Bearer $RAGZ_API_KEY" \
+  -H "Content-Type: application/json" -d '{"query":"Who manages the team that owns Project Falcon?","strategy":"graph"}'
+curl "http://localhost:8080/api/v1/knowledge-bases/$KB/graph/entities?q=falcon" -H "Authorization: Bearer $RAGZ_API_KEY"
 ```
 
 ## Quick start (without Docker)

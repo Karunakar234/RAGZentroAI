@@ -2,6 +2,24 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: SemVer (0.x = pre-release).
 
+## [0.9.0] - 2026-11-29: GraphRAG
+### Added
+- **Knowledge-graph extraction while indexing** (opt-in per knowledge base: `graph_model`). After embedding, a chat model reads each passage (≤ 200 per document, 4 in parallel) and returns entities and relations as JSON. The output is validated in code:
+  - Entity types come from a fixed list (anything else becomes `other`); relation types must be short snake_case words.
+  - Names must occur in the passage (invented or injected names are dropped); sizes are bounded (15 entities, 20 relations, descriptions 300 characters).
+  - One entity per name in a knowledge base, whatever type the model gives it.
+  - Facts are stored in the same transaction as their chunks and linked to them, so each fact cites the passage that states it.
+  - Extraction failures never fail indexing: each document reports `graph_status` (`extracted`, `partial`, `failed`) and how many passages were not extracted.
+- **Graph store (V9):** `kg_entities`, `kg_relations`, `kg_mentions`, `kg_relation_evidence`, `kg_communities`, all with forced RLS and a same-organization trigger. A new document version replaces its facts; deleting a document removes facts only it supported; switching the graph off clears it without re-indexing; switching it on re-indexes.
+- **Graph retrieval** (strategy `graph`): entities named in the question are found by whole-word match, then relations are followed up to two hops. Relations whose type matches a word of the question ("who **manages** the team that **owns** X") score higher and the walk follows them first. The passages stating those facts are fused with hybrid results (RRF) and carry `graph_score` and `graph_facts`. A passage two hops away along the question's relations counts as evidence. Works in search, chat (citations show the facts) and agent search.
+- **Topic summaries (communities):** label propagation groups related entities; the graph model summarizes each group from up to 6 passages (`POST /graph/communities`). Questions about a whole collection ("what are the main themes?") are routed to these summaries in chat; each cites the passages it was written from. Summaries are dropped whenever the graph changes.
+- **Optional Neo4j mirror** (`RAGZ_NEO4J_URL`, Neo4j 5.19+ HTTP Query API, no new dependency): mirrors each knowledge base's topology for traversal. PostgreSQL stays the source of truth and passages are always read from it under RLS; every Neo4j statement is scoped by organization and knowledge base; any Neo4j failure falls back to PostgreSQL.
+- **API:** `GET /api/v1/knowledge-bases/{id}/graph`, `/graph/entities[?q=]`, `/graph/entities/{entityId}`, `GET|POST /graph/communities`; `graph_model` on knowledge bases; `graph_backend` in search results.
+- **Web:** Graph Explorer page (entity search, neighbourhood diagram, relations with their source passages, mentions, topic summaries with build/rebuild); knowledge-graph setting and `Graph + hybrid` strategy in retrieval settings; graph status per document; graph facts and topic sources in chat citations.
+- **Benchmark:** `benchmarks/graph` (12 documents, 12 two-hop questions whose answer document never names the project). The live CI job compares hybrid, graph with model-extracted facts and graph with gold facts.
+### Changed
+- The corrective grader accepts passages that mention an entity named in the question, or state a relation one hop from it, without a model call.
+
 ## [0.8.0] - 2026-11-29: Agentic RAG
 ### Added
 - **Research agent** (`POST /api/v1/knowledge-bases/{id}/agent-runs`, SSE by default): a ReAct-style loop. The model picks one tool per step as a JSON decision, reads the result, and decides when it has enough evidence.

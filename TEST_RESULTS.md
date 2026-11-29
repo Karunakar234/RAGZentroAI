@@ -1,22 +1,36 @@
 # Test Results
 
-_Updated: 2026-11-29 (v0.8.0) · Local: Linux sandbox, Python 3.13.18, Node 22.23.5, PostgreSQL 16.15 + pgvector 0.6.0, Google Chrome · CI: GitHub Actions ubuntu-latest, Temurin 21, pgvector/pgvector:pg16 (pgvector 0.8.7), Ollama (latest) with `qwen3:0.6b` + `all-minilm`._
+_Updated: 2026-11-29 (v0.9.0) · Local: Linux sandbox, Python 3.13.18, Node 22.23.5, PostgreSQL 16.15 + pgvector 0.6.0, Google Chrome · CI: GitHub Actions ubuntu-latest, Temurin 21, pgvector/pgvector:pg16 (pgvector 0.8.7), neo4j:5-community, Ollama (latest) with `qwen3:0.6b` + `all-minilm`._
 
-CI run [46282425093](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46282425093) on `feat/v0.8-agentic` (commit `095146c`): **7/7 jobs green**, no flaky retries. The previous run [46282031568](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46282031568) failed 1 gateway test (agent-route input errors returned 500 instead of 400: the exception advice did not cover the new controller); fixed and re-run. Counts are from the green run. Only results that actually ran are counted.
+CI run [46288008463](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46288008463) on `feat/v0.9-graphrag` (commit `8f05502`): **7/7 jobs green**, no flaky retries. Earlier runs on the branch failed and were fixed before this one:
+- 46285458062: the Docker job could not download the Spring Boot parent POM (Maven Central answered 429 Too Many Requests): infrastructure, passed on re-run.
+- 46286181591: a gateway test double-encoded a query string (test bug).
+- 46286835104: the Neo4j test helper passed keyword arguments through the test portal (test bug).
+- 46287592724: an unused import failed the lint step.
+
+Counts are from the green run. Only results that actually ran are counted.
 
 | Suite | Where | Discovered | Executed | Passed | Failed | Skipped | Blocked | Coverage |
 |---|---|---|---|---|---|---|---|---|
-| database behavioural checks (as `ragz_app`) | local + CI | 23 | 23 | 23 | 0 | 0 | 0 | n/a |
-| ai-engine (pytest; unit + fake servers + real Postgres as `ragz_app`) | local + CI | 265 | 256 | 256 | 0 | 9 (live-model tests, run in the LLM job) | 0 | **94%** lines+branches (local 94.2%) |
-| ai-engine **live** (real Ollama + real PostgreSQL, incl. retrieval, routing, answer evaluation and the agent) | CI | 10 | 10 | 10 | 0 | 0 | 0 | n/a |
-| api-gateway (JUnit 5, incl. Flyway V1–V8 on real Postgres) | CI | 50 | 50 | 50 | 0 | 0 | 0 | JaCoCo artifact (% not read) |
-| web unit (Vitest) | local + CI | 54 | 54 | 54 | 0 | 0 | 0 | not re-measured this iteration |
-| web E2E + axe (Playwright, desktop + mobile) | local + CI | 72 | 69 | 69 | 0 | 3 (intentional, desktop-only) | 0 | n/a |
+| database behavioural checks (as `ragz_app`) | local + CI | 24 | 24 | 24 | 0 | 0 | 0 | n/a |
+| ai-engine (pytest; unit + fake servers + real Postgres as `ragz_app` + real Neo4j in CI) | local + CI | 316 | 306 | 306 | 0 | 10 (live-model tests, run in the LLM job) | 0 | **94%** lines+branches |
+| ai-engine **live** (real Ollama + real PostgreSQL, incl. retrieval, routing, answer evaluation, the agent and the graph benchmark) | CI | 11 | 11 | 11 | 0 | 0 | 0 | n/a |
+| api-gateway (JUnit 5, incl. Flyway V1–V9 on real Postgres) | CI | 53 | 53 | 53 | 0 | 0 | 0 | JaCoCo artifact (% not read) |
+| web unit (Vitest) | local + CI | 57 | 57 | 57 | 0 | 0 | 0 | not re-measured this iteration |
+| web E2E + axe (Playwright, desktop + mobile) | local + CI | 82 | 79 | 79 | 0 | 3 (intentional, desktop-only) | 0 | n/a |
 | tutorials | local + CI | 21 | 21 | 21 | 0 | 0 | 0 | n/a |
 | full-stack smoke (Docker Compose, real containers, real Ollama embeddings) | CI | 21 assertions | 21 | 21 | 0 | 0 | 0 | n/a |
-| **Total** | | **516** | **504** | **504** | **0** | **12** | **0** | |
+| **Total** | | **585** | **572** | **572** | **0** | **13** | **0** | |
 
-Locally the same ai-engine suite ran 255 passed / 10 skipped (one extra environment-dependent skip), and the web E2E suite ran 69 passed / 3 skipped against a production build.
+Locally the ai-engine suite ran 303 passed / 13 skipped: the 3 extra local skips are the 2 Neo4j integration tests (no Neo4j in the sandbox) and 1 test that needs an admin database URL. All three ran and passed in CI.
+
+## What the v0.9 graph tests prove
+- **Unit (34):** normalization (5 cases incl. full-width letters); relation-type sanitizing (8); validation of model output (grounded names only, unknown types, duplicates, self loops, endpoints the model forgot, `<think>` discarded, bounds, garbage); deterministic community detection; fusion; question-word stems; 8 global/non-global questions; graph evidence and grading; topic sources rendered as labelled data; Neo4j query parsing, statement scoping, errors and PostgreSQL fallback.
+- **Integration (14), real PostgreSQL with a scripted extractor:** extraction linked to chunks; no graph model → no calls; unusable output → `failed` but indexed; hostile output sanitized; new version replaces facts and delete removes them; graph off clears and on re-indexes; two-hop graph search with facts and filters; no-entity question equals hybrid; chat with graph facts; topic summaries answer a global question with evidence and are dropped after a change; unusable summaries reported; agent search with the graph strategy; other tenants get 404 everywhere; the benchmark with gold facts (graph 12/12, hybrid 0/12 on hashed embeddings).
+- **Neo4j (2, real Neo4j 5 in CI):** graph search through the mirror returns exactly the PostgreSQL result; two tenants with the same entity names stay separate; document and knowledge-base deletes propagate.
+- **Live (CI):** hybrid vs model-extracted vs gold graph on real embeddings (table in IMPLEMENTATION_STATUS), with the model's extracted entities and relations printed.
+- **Gateway (3):** authentication, forwarding with the principal's organization and encoded search text, input validation.
+- **Web:** 3 unit tests (relation orientation, stats text, deterministic layout) and 5 E2E tests × 2 projects (browse and walk the graph + axe; build summaries; graph off; graph facts and topic sources in chat; graph setting and strategy in retrieval settings).
 
 ## What the v0.8 agent tests prove
 - **Unit (9):** decision parsing (code fences, `<think>` discarded even when it contains JSON, aliases, broken JSON, note length); call-signature normalization; budget caps; usage round trip; hard limits for time (including time before a pause), tokens and cost; source deduplication and numbering; tool validation and descriptions; a failing tool becomes a fixed observation; hostile web results and document titles neutralized; web failure and rerank without a model.

@@ -94,6 +94,20 @@ POST /knowledge-bases/{id}/agent-runs ─▶ agent_runs row (budgets, options)  
 ```
 `* only when the server has a web search URL and the run asks for it.` See ADR-024.
 
+## GraphRAG (v0.9)
+```
+indexing (graph_model set): chunks + embeddings ─▶ per passage: model JSON ─▶ validate (types, names must
+  occur in the passage, bounds) ─▶ same transaction as the chunks: upsert entities (one per name) and
+  relations, link both to the chunk (kg_mentions, kg_relation_evidence) ─▶ prune facts no chunk supports
+  ─▶ drop topic summaries ─▶ [optional: replace the knowledge base's copy in Neo4j]
+
+graph search: question ─▶ entities named in it (whole words) ─▶ relations ≤ 2 hops (question's relations
+  first) ─▶ the chunks stating them (PostgreSQL, RLS, filters) ─▶ RRF with hybrid ─▶ graph_score/facts
+global question ("main themes"): topic summaries (label propagation + model summary, each citing its passages)
+```
+PostgreSQL is the source of truth; Neo4j, when configured, only answers traversal (link, relations) and
+falls back to PostgreSQL on any error. See ADR-025.
+
 ## Data model (V1)
 `organizations` → `users`, `knowledge_bases` → `documents` → `document_chunks` (embedding `vector(768)`, generated `tsvector`, `parent_chunk_id` for parent-child retrieval) and `audit_events`. Every tenant-owned table has `organization_id` and a **forced RLS policy** keyed on the session setting `app.current_org`. When the setting is missing, queries return zero rows (fail closed).
 
@@ -101,6 +115,6 @@ POST /knowledge-bases/{id}/agent-runs ─▶ agent_runs row (budgets, options)  
 | Milestone | Change |
 |---|---|
 | v0.3 ✅ | Ingestion pipeline (async jobs table + worker in ai-engine), embedding batches, document versioning (see above) |
-| v0.4–v0.8 ✅ | RAG modules (chat, hybrid retrieval, routing, corrective, agent), each with its own tests and benchmarks |
+| v0.4–v0.9 ✅ | RAG modules (chat, hybrid retrieval, routing, corrective, agent, graph), each with its own tests and benchmarks |
 | v0.18 | OIDC resource server (JWT), RBAC, per-request `SET app.current_org`, audit trail |
 | v0.19 | OpenTelemetry tracing, Prometheus metrics, Grafana dashboards, Langfuse |

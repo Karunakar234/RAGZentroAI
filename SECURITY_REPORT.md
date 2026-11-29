@@ -1,6 +1,17 @@
 # Security Report
 
-_Version 0.8.0 · 2026-11-29_
+_Version 0.9.0 · 2026-11-29_
+
+## v0.9 review (GraphRAG)
+| Threat | Control | Evidence |
+|---|---|---|
+| Prompt injection through extraction (a document makes the model emit privileged or fake facts) | Extraction output is data: fixed entity types (unknown → `other`), relation types limited to `^[a-z][a-z0-9_]{0,39}$` (also a DB CHECK), names must occur in the passage, bounded sizes; the graph has no privileged fields | unit (hostile output: unknown types, ungrounded names, injected relation types) + integration (hostile extraction stored as sanitized facts) + `checks.sql` 23 |
+| Graph text re-entering prompts | Passages are still rendered by `render_sources`; topic summaries are sources with `kind="topic summary"`, neutralized; summary prompts neutralize entity names, facts and passages | unit (topic source with tag look-alikes) + integration |
+| Cross-tenant graph access | RLS on five new tables plus a same-organization trigger (foreign keys bypass RLS); entity detail is scoped to its knowledge base; graph walks end in chunks read under RLS | `checks.sql` 23 + integration (another tenant → 404 on every graph route; entity of another knowledge base → 404) |
+| Neo4j mirror leaking across tenants | Every node and relationship carries `org`/`kb`; every statement matches both from engine-supplied parameters; the mirror never stores text; passages are read from PostgreSQL | unit (every statement scoped) + **real Neo4j in CI** (two tenants with the same entity names stay separate) |
+| Stale facts after re-index or delete | Facts cascade with their chunks and are pruned in the same transaction; topic summaries are dropped on any change | integration (new version, delete, graph off) |
+| Cost amplification | One extraction call per passage (≤ 200 per document, 4 in parallel), only when the operator sets a graph model; community summaries ≤ 20 calls on request | code + integration |
+| Neo4j credentials | `RAGZ_NEO4J_PASSWORD` is a `SecretStr`; Neo4j errors are reduced to fixed messages | code review |
 
 ## v0.8 review (agentic RAG)
 | Threat | Control | Evidence |

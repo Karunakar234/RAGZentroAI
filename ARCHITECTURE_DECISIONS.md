@@ -180,3 +180,16 @@ Next.js 16.4.6 · React 19.3 · Tailwind 4.3 · TanStack Query 5.108 · Spring B
 
 **Consequences.** A run is synchronous with the request (SSE) and stops if the client disconnects; background runs come with workflows (v0.16). The JSON protocol depends on the model following instructions: small models may answer early or combine sub-questions into one search (observed with `qwen3:0.6b` in CI). Cost budgets only bite on providers that report prices.
 
+## ADR-025: GraphRAG on PostgreSQL, facts tied to chunks, Neo4j as an optional mirror (accepted, v0.9)
+**Context.** v0.9 adds a knowledge graph. Extraction is done by a model and is untrusted; facts must stay consistent with versioned, deletable documents; tenancy must hold; and the roadmap names a Neo4j adapter.
+
+**Decision.**
+- **Facts are tied to chunks.** Every entity mention and relation is linked to the chunk that states it (cascade on chunk delete), written in the same transaction as the chunks. Pruning removes facts no chunk supports. So every graph fact can be cited, and re-indexing or deleting a document can never leave orphaned or stale facts.
+- **Extraction output is validated in code**: fixed entity types, snake_case relation types, names that must occur in the passage, size limits. One entity per normalized name per knowledge base (small models type the same entity inconsistently; in CI, merging by name raised two-hop recall with model-extracted facts from 2/12 to 6/12).
+- **PostgreSQL is the store** (RLS like every other table). Graph retrieval is a bounded walk (≤ 2 hops, ≤ 50 relations per hop) that ends in chunks read under RLS.
+- **Question-aware walk:** relations whose type matches a word of the question are preferred and followed; others score lower. In the deterministic benchmark test (gold facts, hashed embeddings) this took two-hop recall from 9/12 to 12/12.
+- **Neo4j is an optional mirror for traversal only**, reached over its HTTP Query API with httpx (no driver dependency). It holds topology and chunk ids, never text; each knowledge base is replaced as a whole after a change; every statement is scoped by organization and knowledge base in code; failures fall back to PostgreSQL.
+- **Topic summaries are derived data**, dropped whenever the graph changes, rebuilt on request.
+
+**Consequences.** Extraction costs one model call per passage while indexing; quality depends on the model (measured, not assumed). Entities with the same name but different meanings are merged. A Neo4j mirror can be stale for a moment after a change, which only affects which entities are linked: passages always come from PostgreSQL.
+

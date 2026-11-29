@@ -41,6 +41,9 @@ services:
       RAGZ_MAX_UPLOAD_MB: ${RAGZ_MAX_UPLOAD_MB:-50}
       RAGZ_INGESTION_WORKERS: ${RAGZ_INGESTION_WORKERS:-2}
       RAGZ_WEB_SEARCH_URL: ${RAGZ_WEB_SEARCH_URL:-}   # optional SearXNG for web fallback (off when empty)
+      RAGZ_NEO4J_URL: ${RAGZ_NEO4J_URL:-}             # optional Neo4j mirror for graph traversal (off when empty)
+      RAGZ_NEO4J_USER: ${RAGZ_NEO4J_USER:-neo4j}
+      RAGZ_NEO4J_PASSWORD: ${RAGZ_NEO4J_PASSWORD:-}
     volumes:
       - ai-storage:/app/data/storage   # original uploaded files (deleted with their documents)
     extra_hosts: ["host.docker.internal:host-gateway"]

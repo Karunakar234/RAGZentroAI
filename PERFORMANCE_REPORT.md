@@ -1,6 +1,15 @@
 # Performance Report
 
-_Version 0.8.0 · 2026-11-29 · Sandbox: Linux x86_64, 16 vCPU, 7 GB RAM. Loopback, single client, sequential requests; no load testing yet._
+_Version 0.9.0 · 2026-11-29 · Sandbox: Linux x86_64, 16 vCPU, 7 GB RAM. Loopback, single client, sequential requests; no load testing yet._
+
+## v0.9 measurements (graph retrieval)
+| Measurement | Result |
+|---|---|
+| Search latency on the 12-document graph benchmark, local, real PostgreSQL, fake instant embeddings (32 queries each) | hybrid p50 **9.6 ms** / p95 11.7 ms; graph p50 **14.1 ms** / p95 19.5 ms (+4.5 ms for linking, a two-hop walk and the chunk fetch) |
+| Building 5 topic summaries (instant fake model) | 48 ms of platform time; real cost is one model call per community |
+| Extraction during indexing (CI, `qwen3:0.6b` on CPU) | not measured separately yet; it is one model call per passage (the whole live job, 11 tests including this benchmark, took 6 min 6 s) |
+
+**Retrieval quality (CI, real `all-minilm` embeddings), second-hop document in the top 5 for 12 two-hop questions:** hybrid **0/12**, graph with `qwen3:0.6b`-extracted facts **6/12**, graph with gold facts **12/12**. Extraction quality, not the walk, is the limit with a 0.6B model.
 
 ## v0.8 measurements (agent runs)
 | Measurement | Result |

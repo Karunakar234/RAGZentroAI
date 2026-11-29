@@ -1,6 +1,6 @@
 # Implementation Status
 
-_Last updated: 2026-11-29 · Current version: **0.8.0** · Previous: 0.7.0_
+_Last updated: 2026-11-29 · Current version: **0.9.0** · Previous: 0.8.0_
 
 Legend: ✅ verified by tests that actually ran (locally or in CI) · 🟡 implemented, verification pending · ⬜ not started
 
@@ -274,16 +274,58 @@ Monorepo, Next.js / Spring Boot / FastAPI services, PostgreSQL + pgvector, RLS t
 | Multi-agent supervisor/verifier; cross-feature Execution History | v0.14 |
 | Agent evaluation set (task success, steps, cost) with stronger models | v0.17 |
 
-## Overall progress
-8 of 20 releases verified complete (v0.1–v0.8). Counted by releases, not by estimated effort.
+## v0.9: GraphRAG (✅ complete, verified 2026-11-29)
+| Area | Item | Status | Evidence |
+|---|---|---|---|
+| Extraction | Opt-in `graph_model`; one call per passage while indexing; validated output (fixed types, grounded names, snake_case relations, bounds); one entity per name; per-document `graph_status`; failures never fail indexing | ✅ | unit (parsing, 10 validation cases) + integration (extraction, no model, unusable output, hostile output) + **real `qwen3:0.6b` in CI** |
+| Graph store | V9: five tables with forced RLS + same-organization trigger; facts tied to chunks; pruning; graph off clears without re-indexing; on re-indexes | ✅ | `checks.sql` 23 + integration (new version, delete, off/on) |
+| Neo4j | Optional mirror over the HTTP Query API (no new dependency), scoped by org and knowledge base, PostgreSQL fallback | ✅ | unit (parsing, errors, scoping, fallback) + **2 integration tests against a real Neo4j 5 service in CI** (same results as PostgreSQL; tenants separate; delete and knowledge-base delete propagate) |
+| Graph retrieval | Entity linking, ≤ 2 hops preferring the question's relations, chunks under RLS with filters, RRF with hybrid, `graph_score` / `graph_facts`, evidence rule | ✅ | unit (fusion, stems) + integration (two-hop score and fact, filters, no-entity question equals hybrid, chat with facts, agent search) |
+| Global questions | Label-propagation communities, model summaries citing their passages, `global` intent routed to topic sources, dropped on change | ✅ | unit (detection, intent) + integration (build, topic answer with evidence, dropped after re-index, unusable summaries, no graph model → 400) |
+| Gateway | `/api/v1/knowledge-bases/{id}/graph[...]` routes | ✅ | `GraphProxyTest` (3) |
+| Web | Graph Explorer (search, diagram, relations with sources, mentions, topic summaries), graph setting and strategy, document graph status, graph facts and topic sources in chat | ✅ | 3 unit + 5 E2E × 2 projects + axe |
 
-## Next milestone: v0.9 GraphRAG
+**Measured: second-hop document in the top 5 (CI run 46288008463, real `all-minilm` embeddings, 12 two-hop questions whose answer document never names the project):**
+
+| Retrieval | Found |
+|---|---|
+| hybrid (v0.5) | **0/12** |
+| graph, facts extracted by `qwen3:0.6b` | **6/12** (2/12 before entities were merged by name) |
+| graph, gold facts (extraction upper bound) | **12/12** |
+
+**What this shows:**
+- The graph walk solves this kind of question when the facts are right: hybrid cannot find a document that shares no distinctive words with the question.
+- With a 0.6B model, extraction is the limit: it typed the same team differently across passages and reversed or mislabelled some relations (the model's full output is printed in the CI log).
+- 12 questions on a synthetic corpus show the mechanism, not general accuracy; a larger set and stronger extraction models are needed (v0.17).
+
+**v0.9 acceptance criteria:**
+1. ✅
+2. ✅ PostgreSQL store; Neo4j adapter tested against a real Neo4j in CI.
+3. ✅
+4. ✅
+5. ✅
+6. ✅ Measured (table above).
+7. ✅
+8. ✅
+
+### Not in v0.9 (tracked, not claimed)
+| Item | Planned |
+|---|---|
+| Entity resolution beyond exact names (aliases, "DPT" = "Data Platform Team"), and splitting same-named different things | v0.13 |
+| Extraction of long documents beyond 200 passages; incremental extraction per changed chunk | v0.19 |
+| Hierarchical communities and map-reduce answers over many summaries | v0.17 |
+| Graph-specific evaluation on real documents with stronger extraction models | v0.17 |
+
+## Overall progress
+9 of 20 releases verified complete (v0.1–v0.9). Counted by releases, not by estimated effort.
+
+## Next milestone: v0.10 Multimodal RAG
 Acceptance criteria:
-1. Entity and relation extraction during ingestion (opt-in per knowledge base), with the model's output validated against a schema and linked to the source chunks.
-2. A graph store behind an interface: PostgreSQL tables (RLS) first; a Neo4j adapter optional and tested when configured.
-3. Graph retrieval: entity lookup, neighbourhood expansion with bounded hops, and fusion with vector/keyword results; every graph fact cites its source chunks.
-4. Global questions ("what are the main themes…") answered from community or entity summaries, with citations.
-5. Tenant isolation and prompt-injection tests for extracted entities (document text cannot create privileged graph content).
-6. Benchmark: multi-hop questions where graph retrieval is compared with v0.5 hybrid retrieval on real embeddings in CI; results reported as measured.
-7. Web: Graph Explorer page (entities, relations, source chunks) and a graph option in chat and agent search.
-8. Re-ingesting or deleting a document updates or removes its graph facts.
+1. Images in documents (PDF and DOCX) and standalone image uploads (PNG, JPEG) are validated by content, size-limited and stored under generated keys.
+2. Text in scanned PDFs and images is extracted by OCR (an open-source engine, run in a sandboxed subprocess with time and memory limits); OCR text is indexed like other text and marked as OCR in citations.
+3. Tables in PDFs and DOCX are extracted as structured rows and indexed so that row/column questions can be answered and cited to the table.
+4. Images can be described by a vision-capable model (opt-in per knowledge base); descriptions are indexed with a link to the image and labelled as model-generated.
+5. Chat and search can show the cited image or table region; answers never present a model-generated description as document text.
+6. Security: decompression bombs, oversized images and malicious files are rejected; image descriptions are treated as untrusted (prompt-injection tests with text inside images).
+7. Benchmark: questions answerable only from tables, scanned pages or images, measured with real models in CI.
+8. Web: document viewer shows OCR text, tables and images with their citations.
