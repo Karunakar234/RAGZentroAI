@@ -31,7 +31,7 @@ async def save_facts(
             cur = await conn.execute(
                 """INSERT INTO kg_entities (organization_id, knowledge_base_id, name, normalized, type)
                    VALUES (%s, %s, %s, %s, %s)
-                   ON CONFLICT (knowledge_base_id, normalized, type) DO UPDATE SET normalized =
+                   ON CONFLICT (knowledge_base_id, normalized) DO UPDATE SET normalized =
                        EXCLUDED.normalized
                    RETURNING id""",
                 (org, kb_id, e.name, e.normalized, e.type),

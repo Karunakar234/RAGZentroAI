@@ -6,6 +6,7 @@ PostgreSQL; skipped unless RAGZ_TEST_NEO4J_URL is set.
 """
 
 import asyncio
+import functools
 import json
 import os
 import uuid

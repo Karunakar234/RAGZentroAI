@@ -28,9 +28,10 @@ CREATE TABLE kg_entities (
     type              text NOT NULL CHECK (type IN ('person', 'organization', 'team', 'product', 'project', 'place',
                                                     'event', 'concept', 'document', 'other')),
     created_at        timestamptz NOT NULL DEFAULT now(),
-    UNIQUE (knowledge_base_id, normalized, type)
+    -- one entity per name: models label the same thing differently across passages (team / organization),
+    -- and splitting by type would break the paths graph retrieval follows. The first type seen is kept.
+    UNIQUE (knowledge_base_id, normalized)
 );
-CREATE INDEX kg_entities_kb_normalized_idx ON kg_entities (knowledge_base_id, normalized);
 
 CREATE TABLE kg_relations (
     id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
