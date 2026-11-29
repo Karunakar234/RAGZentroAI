@@ -300,17 +300,19 @@ class IngestionStore:
             doc["jobs"] = list(await cur.fetchall())
             return doc
 
-    async def delete_document(self, org: UUID, doc_id: UUID) -> bool:
+    async def delete_document(self, org: UUID, doc_id: UUID) -> UUID | None:
+        """Delete a document; returns its knowledge base id, or None if it did not exist."""
         async with self.db.tenant(org) as conn:
             cur = await conn.execute(
                 "DELETE FROM documents WHERE id = %s RETURNING knowledge_base_id", (doc_id,)
             )
             row = await cur.fetchone()
             if row is None:
-                return False
+                return None
             if await _graph().prune(conn, row["knowledge_base_id"]):  # facts only this document supported
                 await _graph().drop_communities(conn, row["knowledge_base_id"])
-            return True
+            kb_id: UUID = row["knowledge_base_id"]
+            return kb_id
 
     async def chunks(self, org: UUID, doc_id: UUID, limit: int, offset: int) -> list[dict[str, Any]]:
         async with self.db.tenant(org) as conn:

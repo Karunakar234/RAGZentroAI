@@ -25,6 +25,7 @@ from typing import Any
 from uuid import UUID
 
 from ai_engine.graph.extract import ChunkFacts, Extractor
+from ai_engine.graph.neo4j import GraphMirror
 from ai_engine.ingestion.chunker import chunk_sections
 from ai_engine.ingestion.detect import EXTENSIONS, Kind
 from ai_engine.ingestion.extract import ExtractionError, extract
@@ -67,6 +68,7 @@ class IngestionWorker:
         batch_size: int = 32,
         extractor: Extractor | None = None,
         graph_max_chunks: int = 200,
+        mirror: GraphMirror | None = None,
     ) -> None:
         self.store = store
         self.objects = objects
@@ -79,6 +81,7 @@ class IngestionWorker:
         self.batch_size = batch_size
         self.extractor = extractor
         self.graph_max_chunks = graph_max_chunks
+        self.mirror = mirror
         self.name = f"{socket.gethostname()}:{os.getpid()}"
         self._wake = asyncio.Event()
         self._tasks: list[asyncio.Task[None]] = []
@@ -215,4 +218,5 @@ class IngestionWorker:
             graph_status = "failed" if ok == 0 else "extracted" if ok == len(chunks) else "partial"
 
         await self.store.update_progress(org, job_id, "storing", 95)
-        await self.store.complete(org, ctx, chunks, vectors, facts, graph_status)
+        if await self.store.complete(org, ctx, chunks, vectors, facts, graph_status) and self.mirror:
+            await self.mirror.sync(org, ctx["knowledge_base_id"])

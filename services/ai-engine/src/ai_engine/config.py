@@ -48,6 +48,12 @@ class Settings(BaseSettings):
     # v0.9 knowledge graph: extraction calls per document in parallel, and chunks per document extracted
     graph_extraction_concurrency: int = Field(default=4, ge=1, le=32)
     graph_max_chunks: int = Field(default=200, ge=1, le=5000)
+    # optional Neo4j mirror for graph traversal (HTTP Query API, Neo4j 5.19+);
+    # PostgreSQL stays the source of truth
+    neo4j_url: str | None = None
+    neo4j_user: str = "neo4j"
+    neo4j_password: SecretStr | None = None
+    neo4j_database: str = "neo4j"
 
     # ---- corrective RAG (v0.7)
     web_search_url: str | None = None  # SearXNG base URL; web fallback stays off when unset
@@ -59,7 +65,9 @@ class Settings(BaseSettings):
     llm_first_token_timeout_seconds: float = Field(default=60.0, gt=0, le=600)
     model_list_cache_seconds: float = Field(default=60.0, ge=0, le=3600)
 
-    @field_validator("internal_api_token", "secrets_key", "web_search_url", mode="before")
+    @field_validator(
+        "internal_api_token", "secrets_key", "web_search_url", "neo4j_url", "neo4j_password", mode="before"
+    )
     @classmethod
     def _blank_is_unset(cls, v: object) -> object:
         # Docker Compose passes unset variables as "" (e.g. ${RAGZ_INTERNAL_API_TOKEN:-}). An empty

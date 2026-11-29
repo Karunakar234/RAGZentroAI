@@ -110,8 +110,8 @@ class GraphProxyTest {
             .andExpect(status().isOk());
         assertThat(LAST.get("uri")).isEqualTo("/v1/knowledge-bases/" + KB + "/graph");
         assertThat(LAST.get("h:x-organization-id")).isEqualTo("00000000-0000-0000-0000-000000000001");
-        mvc.perform(get("/api/v1/knowledge-bases/" + KB + "/graph/entities?q=Data%20Platform&limit=20")
-                .header("Authorization", auth()))
+        mvc.perform(get("/api/v1/knowledge-bases/" + KB + "/graph/entities").param("q", "Data Platform")
+                .param("limit", "20").header("Authorization", auth()))
             .andExpect(status().isOk());
         assertThat(LAST.get("uri")).isEqualTo("/v1/knowledge-bases/" + KB + "/graph/entities?limit=20&q=Data+Platform");
         mvc.perform(get("/api/v1/knowledge-bases/" + KB + "/graph/entities/" + ENTITY).header("Authorization", auth()))

@@ -109,6 +109,17 @@ def test_live_multi_hop_retrieval_hybrid_vs_graph(tmp_path: Path) -> None:
             "\ngraph sizes:", {k: (v["entities"], v["relations"], v["documents"]) for k, v in stats.items()}
         )
 
+        # what the real model extracted (diagnostics in the CI log)
+        listed = c.get(
+            f"/v1/knowledge-bases/{extracted}/graph/entities", headers=h, params={"limit": 200}
+        ).json()
+        facts: set[str] = set()
+        for e in listed["data"]:
+            detail = c.get(f"/v1/knowledge-bases/{extracted}/graph/entities/{e['id']}", headers=h).json()
+            facts |= {f"{r['source_name']} -{r['type']}-> {r['target_name']}" for r in detail["relations"]}
+        print("model-extracted entities:", sorted(f"{e['name']} ({e['type']})" for e in listed["data"]))
+        print("model-extracted relations:", sorted(facts))
+
         runs = {
             "hybrid": (plain, "hybrid"),
             "graph (model)": (extracted, "graph"),

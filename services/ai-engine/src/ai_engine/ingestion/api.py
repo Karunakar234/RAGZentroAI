@@ -17,6 +17,7 @@ from fastapi.responses import JSONResponse
 from psycopg.errors import IntegrityError
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from ai_engine.graph.neo4j import GraphMirror
 from ai_engine.ingestion.detect import UnsupportedFile, detect_type
 from ai_engine.ingestion.storage import LocalObjectStore
 from ai_engine.ingestion.store import RETRIEVAL_SETTINGS, SUPPORTED_DIMENSIONS, DuplicateName, IngestionStore
@@ -40,6 +41,7 @@ class IngestionContext:
     retriever: Retriever
     max_upload_bytes: int
     max_attempts: int
+    mirror: GraphMirror | None = None  # optional Neo4j copy of the graph (v0.9)
 
 
 def ictx(request: Request) -> IngestionContext:
@@ -219,6 +221,8 @@ def build_ingestion_router(require_token: Any) -> APIRouter:
             return problem(404, "Not found", "No such knowledge base.", "not_found")
         for d in doc_ids:
             c.objects.delete_document(org, d)
+        if c.mirror:
+            await c.mirror.drop(org, kb_id)
         return Response(status_code=204)
 
     # ------------------------------------------------------------------ documents
@@ -336,9 +340,12 @@ def build_ingestion_router(require_token: Any) -> APIRouter:
 
     @router.delete("/documents/{doc_id}", status_code=204, response_model=None)
     async def delete_doc(doc_id: UUID, org: Org, c: Ictx) -> Response:
-        if not await c.store.delete_document(org, doc_id):
+        kb_id = await c.store.delete_document(org, doc_id)
+        if kb_id is None:
             return problem(404, "Not found", "No such document.", "not_found")
         c.objects.delete_document(org, doc_id)
+        if c.mirror:
+            await c.mirror.sync(org, kb_id)
         return Response(status_code=204)
 
     # ------------------------------------------------------------------ search (v0.4 preview)
@@ -375,6 +382,7 @@ def build_ingestion_router(require_token: Any) -> APIRouter:
                 "strategy": result.strategy,
                 "timings_ms": result.timings_ms,
                 "rerank_error": result.rerank_error,
+                "graph_backend": result.graph_backend,
                 "data": [
                     jsonable({k: v for k, v in h.items() if k != "document_created_at"})
                     | {"score": round(float(h["score"]), 4)}
@@ -437,6 +445,8 @@ def build_ingestion_router(require_token: Any) -> APIRouter:
             )
         if kb is None:
             return problem(404, "Not found", "No such knowledge base.", "not_found")
+        if c.mirror and "graph_model" in changes and changes["graph_model"] is None:
+            await c.mirror.sync(org, kb_id)  # the graph was cleared
         if requeued and c.worker:
             c.worker.wake()
         return JSONResponse(jsonable(kb) | {"documents_requeued": requeued})

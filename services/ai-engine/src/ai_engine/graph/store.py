@@ -220,6 +220,22 @@ class GraphStore:
             )
             return list(await cur.fetchall())
 
+    async def export(self, org: UUID, kb_id: UUID) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """The knowledge base's topology, for the optional Neo4j mirror."""
+        async with self.db.tenant(org) as conn:
+            cur = await conn.execute(
+                "SELECT id, name, normalized, type FROM kg_entities WHERE knowledge_base_id = %s", (kb_id,)
+            )
+            entities = list(await cur.fetchall())
+            cur = await conn.execute(
+                """SELECT r.id, r.type, r.source_id, r.target_id,
+                          ARRAY(SELECT ev.chunk_id FROM kg_relation_evidence ev WHERE ev.relation_id = r.id)
+                            AS chunk_ids
+                   FROM kg_relations r WHERE r.knowledge_base_id = %s""",
+                (kb_id,),
+            )
+            return entities, list(await cur.fetchall())
+
     # ------------------------------------------------------------------ communities
     async def graph_for_communities(
         self, org: UUID, kb_id: UUID

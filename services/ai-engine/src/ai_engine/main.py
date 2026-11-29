@@ -27,6 +27,7 @@ from ai_engine.db import Database
 from ai_engine.graph.api import GraphContext, build_graph_router
 from ai_engine.graph.communities import CommunityBuilder
 from ai_engine.graph.extract import Extractor
+from ai_engine.graph.neo4j import GraphMirror, Neo4jError, Neo4jGraph
 from ai_engine.graph.retrieve import GraphRetriever
 from ai_engine.graph.store import GraphStore
 from ai_engine.health import CheckResult, HealthCheck, database_check, ollama_check, run_checks
@@ -139,7 +140,26 @@ def create_app(
             if db is not None:
                 ingestion_store = IngestionStore(db)
                 graph_store = GraphStore(db)
-                retriever = Retriever(RetrievalStore(db), app.state.llm.service, GraphRetriever(graph_store))
+                neo4j, mirror = None, None
+                if settings.neo4j_url:
+                    neo4j = Neo4jGraph(
+                        settings.neo4j_url,
+                        settings.neo4j_user,
+                        settings.neo4j_password.get_secret_value() if settings.neo4j_password else "",
+                        settings.neo4j_database,
+                        # its own client: an operator-configured service, not a model provider
+                        await stack.enter_async_context(httpx.AsyncClient(timeout=10)),
+                    )
+                    mirror = GraphMirror(graph_store, neo4j)
+                    try:
+                        await neo4j.setup()
+                    except Neo4jError:
+                        log.warning(
+                            "neo4j unavailable at startup; graph traversal uses PostgreSQL until it is"
+                        )
+                retriever = Retriever(
+                    RetrievalStore(db), app.state.llm.service, GraphRetriever(graph_store, neo4j)
+                )
                 worker = IngestionWorker(
                     ingestion_store,
                     objects := LocalObjectStore(Path(settings.storage_dir)),
@@ -152,6 +172,7 @@ def create_app(
                     batch_size=settings.embed_batch_size,
                     extractor=Extractor(app.state.llm.service, settings.graph_extraction_concurrency),
                     graph_max_chunks=settings.graph_max_chunks,
+                    mirror=mirror,
                 )
                 app.state.ingestion = IngestionContext(
                     store=ingestion_store,
@@ -161,6 +182,7 @@ def create_app(
                     retriever=retriever,
                     max_upload_bytes=settings.max_upload_mb * 1_048_576,
                     max_attempts=settings.ingestion_max_attempts,
+                    mirror=mirror,
                 )
                 conversations = ConversationStore(db)
                 web = (
@@ -175,6 +197,7 @@ def create_app(
                     conversations=conversations,
                     ingestion=ingestion_store,
                 )
+                app.state.graph_neo4j = neo4j  # tests inspect the mirror
                 app.state.graph = GraphContext(
                     graph_store, CommunityBuilder(graph_store, app.state.llm.service), ingestion_store
                 )

@@ -64,6 +64,7 @@ class Result:
     strategy: str
     timings_ms: dict[str, int]
     rerank_error: str | None = None
+    graph_backend: str | None = None  # "postgres" or "neo4j" when the graph strategy ran
 
 
 def is_evidence(hit: dict[str, Any], min_score: float) -> bool:
@@ -135,6 +136,7 @@ class Retriever:
             h["score"] = h["vector_score"] if p.strategy == "vector" else h["fused_score"]
 
         rerank_error = None
+        graph_backend = graph.backend if p.strategy == "graph" and self.graph is not None else None
         if p.strategy == "hybrid_rerank" and hits:
             head, tail = hits[: p.rerank_candidates], hits[p.rerank_candidates :]
             t = time.perf_counter()
@@ -151,7 +153,13 @@ class Retriever:
                 rerank_error = getattr(exc, "code", None) or str(exc)
             lap("rerank", t)
             hits = head + tail
-        return Result(hits=hits[: p.k], strategy=p.strategy, timings_ms=timings, rerank_error=rerank_error)
+        return Result(
+            hits=hits[: p.k],
+            strategy=p.strategy,
+            timings_ms=timings,
+            rerank_error=rerank_error,
+            graph_backend=graph_backend,
+        )
 
 
 @dataclass
