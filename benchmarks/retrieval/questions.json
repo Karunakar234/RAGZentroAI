@@ -1,25 +1,239 @@
 {
-  "description": "Small labelled retrieval set. Each question lists the document and a phrase that the relevant chunk must contain. 'lexical' questions reuse rare exact tokens; 'paraphrase' questions use different words than the document.",
+  "description": "Small labelled retrieval set. Each question lists the document and a phrase that the relevant chunk must contain. 'lexical' questions reuse rare exact tokens; 'paraphrase' questions use different words than the document. 'multi' questions need evidence from two chunks (multi-part and comparison questions, v0.6).",
   "questions": [
-    {"q": "What is the hotel limit per night in New York?", "doc": "travel-policy.md", "contains": "250 dollars per night", "type": "lexical"},
-    {"q": "How much can I spend on food each day while travelling?", "doc": "travel-policy.md", "contains": "daily meal allowance", "type": "paraphrase"},
-    {"q": "Can I fly premium economy on a long trip?", "doc": "travel-policy.md", "contains": "premium economy", "type": "lexical"},
-    {"q": "How long do I have to hand in receipts after a business trip?", "doc": "travel-policy.md", "contains": "within 30 days of returning", "type": "paraphrase"},
-    {"q": "How many characters must a password have?", "doc": "it-handbook.md", "contains": "at least 14 characters", "type": "lexical"},
-    {"q": "What does GP-4021 mean?", "doc": "it-handbook.md", "contains": "GP-4021", "type": "lexical"},
-    {"q": "My remote connection says the device certificate expired, what do I do?", "doc": "it-handbook.md", "contains": "GP-4021", "type": "paraphrase"},
-    {"q": "How often do we get a new computer?", "doc": "it-handbook.md", "contains": "replaced every three years", "type": "paraphrase"},
-    {"q": "What extension is the help desk?", "doc": "it-handbook.md", "contains": "extension 4400", "type": "paraphrase"},
-    {"q": "When does my health insurance begin?", "doc": "benefits.md", "contains": "first day of the month", "type": "paraphrase"},
-    {"q": "Does the company match 401(k) contributions?", "doc": "benefits.md", "contains": "matches 401(k)", "type": "lexical"},
-    {"q": "How many vacation days do I get a year?", "doc": "benefits.md", "contains": "20 days of paid time off", "type": "paraphrase"},
-    {"q": "How long is parental leave?", "doc": "benefits.md", "contains": "16 weeks", "type": "lexical"},
-    {"q": "How much storage comes with the Starter plan?", "doc": "product-faq.md", "contains": "100 GB", "type": "lexical"},
-    {"q": "Where is data for customers in Europe kept?", "doc": "product-faq.md", "contains": "Frankfurt", "type": "paraphrase"},
-    {"q": "How long are backups retained?", "doc": "product-faq.md", "contains": "kept for 35 days", "type": "paraphrase"},
-    {"q": "What happens to my files after I close my account?", "doc": "product-faq.md", "contains": "deleted 30 days after cancellation", "type": "paraphrase"},
-    {"q": "How do I report a phishing email?", "doc": "security-incidents.md", "contains": "Report Phish", "type": "lexical"},
-    {"q": "What does SEV-1 mean?", "doc": "security-incidents.md", "contains": "SEV-1", "type": "lexical"},
-    {"q": "I left my laptop in a taxi, who do I tell?", "doc": "security-incidents.md", "contains": "lost or stolen laptop", "type": "paraphrase"}
+    {
+      "q": "What is the hotel limit per night in New York?",
+      "doc": "travel-policy.md",
+      "contains": "250 dollars per night",
+      "type": "lexical"
+    },
+    {
+      "q": "How much can I spend on food each day while travelling?",
+      "doc": "travel-policy.md",
+      "contains": "daily meal allowance",
+      "type": "paraphrase"
+    },
+    {
+      "q": "Can I fly premium economy on a long trip?",
+      "doc": "travel-policy.md",
+      "contains": "premium economy",
+      "type": "lexical"
+    },
+    {
+      "q": "How long do I have to hand in receipts after a business trip?",
+      "doc": "travel-policy.md",
+      "contains": "within 30 days of returning",
+      "type": "paraphrase"
+    },
+    {
+      "q": "How many characters must a password have?",
+      "doc": "it-handbook.md",
+      "contains": "at least 14 characters",
+      "type": "lexical"
+    },
+    {
+      "q": "What does GP-4021 mean?",
+      "doc": "it-handbook.md",
+      "contains": "GP-4021",
+      "type": "lexical"
+    },
+    {
+      "q": "My remote connection says the device certificate expired, what do I do?",
+      "doc": "it-handbook.md",
+      "contains": "GP-4021",
+      "type": "paraphrase"
+    },
+    {
+      "q": "How often do we get a new computer?",
+      "doc": "it-handbook.md",
+      "contains": "replaced every three years",
+      "type": "paraphrase"
+    },
+    {
+      "q": "What extension is the help desk?",
+      "doc": "it-handbook.md",
+      "contains": "extension 4400",
+      "type": "paraphrase"
+    },
+    {
+      "q": "When does my health insurance begin?",
+      "doc": "benefits.md",
+      "contains": "first day of the month",
+      "type": "paraphrase"
+    },
+    {
+      "q": "Does the company match 401(k) contributions?",
+      "doc": "benefits.md",
+      "contains": "matches 401(k)",
+      "type": "lexical"
+    },
+    {
+      "q": "How many vacation days do I get a year?",
+      "doc": "benefits.md",
+      "contains": "20 days of paid time off",
+      "type": "paraphrase"
+    },
+    {
+      "q": "How long is parental leave?",
+      "doc": "benefits.md",
+      "contains": "16 weeks",
+      "type": "lexical"
+    },
+    {
+      "q": "How much storage comes with the Starter plan?",
+      "doc": "product-faq.md",
+      "contains": "100 GB",
+      "type": "lexical"
+    },
+    {
+      "q": "Where is data for customers in Europe kept?",
+      "doc": "product-faq.md",
+      "contains": "Frankfurt",
+      "type": "paraphrase"
+    },
+    {
+      "q": "How long are backups retained?",
+      "doc": "product-faq.md",
+      "contains": "kept for 35 days",
+      "type": "paraphrase"
+    },
+    {
+      "q": "What happens to my files after I close my account?",
+      "doc": "product-faq.md",
+      "contains": "deleted 30 days after cancellation",
+      "type": "paraphrase"
+    },
+    {
+      "q": "How do I report a phishing email?",
+      "doc": "security-incidents.md",
+      "contains": "Report Phish",
+      "type": "lexical"
+    },
+    {
+      "q": "What does SEV-1 mean?",
+      "doc": "security-incidents.md",
+      "contains": "SEV-1",
+      "type": "lexical"
+    },
+    {
+      "q": "I left my laptop in a taxi, who do I tell?",
+      "doc": "security-incidents.md",
+      "contains": "lost or stolen laptop",
+      "type": "paraphrase"
+    }
+  ],
+  "multi": [
+    {
+      "q": "What is the daily meal allowance and how long do I have to submit expense reports?",
+      "type": "multi_part",
+      "needs": [
+        [
+          "travel-policy.md",
+          "daily meal allowance"
+        ],
+        [
+          "travel-policy.md",
+          "within 30 days of returning"
+        ]
+      ]
+    },
+    {
+      "q": "How many weeks of parental leave do we get? And how many vacation days per year?",
+      "type": "multi_part",
+      "needs": [
+        [
+          "benefits.md",
+          "16 weeks"
+        ],
+        [
+          "benefits.md",
+          "20 days of paid time off"
+        ]
+      ]
+    },
+    {
+      "q": "What does error GP-4021 mean and what is the service desk extension?",
+      "type": "multi_part",
+      "needs": [
+        [
+          "it-handbook.md",
+          "GP-4021"
+        ],
+        [
+          "it-handbook.md",
+          "extension 4400"
+        ]
+      ]
+    },
+    {
+      "q": "Compare the hotel limit in Tampa with the daily meal allowance",
+      "type": "comparison",
+      "needs": [
+        [
+          "travel-policy.md",
+          "180 dollars per night"
+        ],
+        [
+          "travel-policy.md",
+          "daily meal allowance"
+        ]
+      ]
+    },
+    {
+      "q": "What is the difference between SEV-1 and SEV-3?",
+      "type": "comparison",
+      "needs": [
+        [
+          "security-incidents.md",
+          "SEV-1"
+        ],
+        [
+          "security-incidents.md",
+          "SEV-3"
+        ]
+      ]
+    },
+    {
+      "q": "How long are backups kept, and when is data deleted after cancelling?",
+      "type": "multi_part",
+      "needs": [
+        [
+          "product-faq.md",
+          "kept for 35 days"
+        ],
+        [
+          "product-faq.md",
+          "deleted 30 days after cancellation"
+        ]
+      ]
+    },
+    {
+      "q": "Which password managers are approved and how long must passwords be?",
+      "type": "multi_part",
+      "needs": [
+        [
+          "it-handbook.md",
+          "Bitwarden"
+        ],
+        [
+          "it-handbook.md",
+          "at least 14 characters"
+        ]
+      ]
+    },
+    {
+      "q": "Compare the Starter plan with the Team plan",
+      "type": "comparison",
+      "needs": [
+        [
+          "product-faq.md",
+          "Starter plan"
+        ],
+        [
+          "product-faq.md",
+          "Team plan"
+        ]
+      ]
+    }
   ]
 }

@@ -1,7 +1,7 @@
-"""Conversational RAG: condense -> retrieve -> (gate) -> generate with citations -> persist.
+"""Conversational RAG: condense -> plan -> retrieve -> (gate) -> generate with citations -> persist.
 
 Event stream (SSE), in order:
-    retrieval  {conversation_id, user_message_id, standalone_query, sources: [...]}
+    retrieval  {conversation_id, user_message_id, standalone_query, plan, knowledge_bases, sources: [...]}
     start      {model, provider, attempts}            (only when a model is called)
     delta      {content}                              (0..n)
     done       {message_id, status, citations, ...usage/cost/latency when a model was called}
@@ -29,15 +29,19 @@ from ai_engine.rag.prompt import (
     cited_ids,
     clean_condensed,
     condense_messages,
+    fit_sources,
     is_insufficient,
 )
 from ai_engine.rag.store import ConversationStore
-from ai_engine.retrieval.retriever import Params, Retriever, is_evidence
+from ai_engine.retrieval.retriever import Params, Retriever, Target, is_evidence, search_many
 from ai_engine.retrieval.store import Filters
+from ai_engine.routing.budget import fit_history
+from ai_engine.routing.planner import Planner, QueryPlan, RoutingMode
 
-HISTORY_MESSAGES = 6  # previous turns sent to the model (3 exchanges)
-HISTORY_CHARS = 4000  # per history message
-MAX_CONTEXT_CHARS = 12_000  # retrieved text placed in the prompt
+HISTORY_FETCH = 40  # most recent messages considered; the token budget decides how many are sent
+CHITCHAT_REPLY = (
+    "Hi! I answer questions using the documents in this knowledge base. Ask me anything about them."
+)
 
 
 @dataclass
@@ -51,8 +55,12 @@ class ChatTurn:
     min_score: float = 0.25
     temperature: float | None = 0.2
     max_tokens: int | None = 1024
-    strategy: str | None = None  # None = the knowledge base's default
+    strategy: str | None = None  # None = the knowledge base's default (or the planner's choice)
     filters: Filters = field(default_factory=Filters)
+    routing: RoutingMode = "auto"
+    extra_knowledge_bases: list[dict[str, Any]] = field(default_factory=list)
+    history_budget_tokens: int = 1500
+    context_budget_tokens: int = 3000
 
 
 def parse_sse(chunk: str) -> tuple[str, dict[str, Any]]:
@@ -70,6 +78,7 @@ class RagService:
         self.retriever = retriever
         self.conversations = conversations
         self.models = models
+        self.planner = Planner(models)
 
     async def _standalone(self, org: UUID, turn: ChatTurn, history: list[dict[str, str]], cid: str) -> str:
         if not history:
@@ -94,11 +103,25 @@ class RagService:
         return clean_condensed(str(result["message"]["content"]), turn.message)
 
     async def _retrieve(
-        self, org: UUID, turn: ChatTurn, query: str, cid: str
+        self, org: UUID, turn: ChatTurn, plan: QueryPlan, cid: str
     ) -> tuple[list[Source], dict[str, Any]]:
-        params = Params.for_kb(turn.knowledge_base, strategy=turn.strategy, k=turn.k)
-        params.filters = turn.filters
-        result = await self.retriever.search(org, turn.knowledge_base, query, params, cid)
+        kbs = [turn.knowledge_base, *turn.extra_knowledge_bases]
+        targets = []
+        for kb in kbs:
+            params = Params.for_kb(
+                kb,
+                strategy=turn.strategy or plan.strategy,
+                k=turn.k,
+                keyword_weight=None if turn.strategy else plan.keyword_weight,
+            )
+            if params.strategy == "hybrid_rerank" and not params.rerank_model:
+                params.strategy = "hybrid"  # an extra knowledge base without a reranker
+            params.filters = turn.filters
+            targets.append(Target(kb, params))
+        # decomposed questions need room for every part's evidence
+        k_final = min(12, turn.k + 2 * len(plan.sub_questions))
+        hits, info = await search_many(self.retriever, org, targets, plan.queries, k_final, cid)
+        evidence = [h for h in hits if is_evidence(h, turn.min_score)]
         sources = [
             Source(
                 id=f"S{i}",
@@ -111,14 +134,13 @@ class RagService:
                 headings=list((h["metadata"] or {}).get("headings") or []),
                 content=h["content"],
                 score=float(h["score"]),
+                knowledge_base_id=h.get("knowledge_base_id"),
+                knowledge_base_name=h.get("knowledge_base_name") if len(kbs) > 1 else None,
             )
-            for i, h in enumerate((h for h in result.hits if is_evidence(h, turn.min_score)), start=1)
+            for i, h in enumerate(evidence, start=1)
         ]
-        info = {
-            "strategy": result.strategy,
-            "timings_ms": result.timings_ms,
-            "rerank_error": result.rerank_error,
-        }
+        sources = fit_sources(sources, turn.context_budget_tokens)
+        info["knowledge_bases"] = [{"id": str(kb["id"]), "name": kb["name"]} for kb in kbs]
         return sources, info
 
     async def chat(self, org: UUID, turn: ChatTurn, cid: str) -> AsyncIterator[str]:
@@ -129,13 +151,20 @@ class RagService:
             conv_id = await self.conversations.create(org, turn.knowledge_base["id"], title, turn.model)
             history: list[dict[str, str]] = []
         else:
-            history = await self.conversations.history(org, conv_id, HISTORY_MESSAGES)
-        history = [{"role": m["role"], "content": m["content"][:HISTORY_CHARS]} for m in history]
+            history = await self.conversations.history(org, conv_id, HISTORY_FETCH)
+        history = fit_history(history, turn.history_budget_tokens)
         user_msg = await self.conversations.add_message(org, conv_id, role="user", content=turn.message)
 
         try:
             query = await self._standalone(org, turn, history, cid)
-            sources, info = await self._retrieve(org, turn, query, cid)
+            plan = await self.planner.plan(
+                org, query, turn.routing, turn.model, turn.strategy is not None, cid
+            )
+            if plan.intent == "chitchat":
+                async for chunk in self._chitchat(org, conv_id, user_msg, query, plan):
+                    yield chunk
+                return
+            sources, info = await self._retrieve(org, turn, plan, cid)
         except ProviderError as exc:
             msg_id = await self.conversations.add_message(
                 org, conv_id, role="assistant", content="", status="error", error_code=exc.code
@@ -161,6 +190,7 @@ class RagService:
                 "conversation_id": str(conv_id),
                 "user_message_id": str(user_msg),
                 "standalone_query": query,
+                "plan": plan.public(),
                 "sources": [s.public() for s in sources],
                 **info,
             },
@@ -175,6 +205,7 @@ class RagService:
                 standalone_query=query,
                 status="insufficient_evidence",
                 model=None,
+                plan=plan.public(),
             )
             yield sse("delta", {"content": INSUFFICIENT_EVIDENCE})
             yield sse(
@@ -188,7 +219,9 @@ class RagService:
             )
             return
 
-        messages = build_messages(query if history else turn.message, sources, history, MAX_CONTEXT_CHARS)
+        messages = build_messages(
+            query if history else turn.message, sources, history, 1_000_000, sub_questions=plan.sub_questions
+        )
         request = ChatRequest(
             model=turn.model,
             fallback_models=turn.fallback_models,
@@ -217,7 +250,9 @@ class RagService:
                     for s in sources:
                         s.cited = s.id in cited
                     outcome = {"status": status, "error_code": None, "usage": data}
-                    msg_id = await self._persist(org, conv_id, answer, query, sources, model_used, outcome)
+                    msg_id = await self._persist(
+                        org, conv_id, answer, query, sources, model_used, outcome, plan
+                    )
                     yield sse(
                         "done",
                         {
@@ -233,15 +268,44 @@ class RagService:
                 elif event == "error":
                     outcome = {"status": "error", "error_code": data.get("code"), "usage": None}
                     msg_id = await self._persist(
-                        org, conv_id, "".join(text), query, sources, model_used, outcome
+                        org, conv_id, "".join(text), query, sources, model_used, outcome, plan
                     )
                     outcome["persisted"] = True
                     yield sse("error", {**data, "message_id": str(msg_id)})
         finally:
             if not outcome.get("persisted"):  # client went away mid-answer: keep what was generated
                 await asyncio.shield(
-                    self._persist(org, conv_id, "".join(text), query, sources, model_used, outcome)
+                    self._persist(org, conv_id, "".join(text), query, sources, model_used, outcome, plan)
                 )
+
+    async def _chitchat(
+        self, org: UUID, conv_id: UUID, user_msg: UUID, query: str, plan: QueryPlan
+    ) -> AsyncIterator[str]:
+        """Greetings and thanks get a fixed reply: no retrieval, no model call."""
+        msg_id = await self.conversations.add_message(
+            org, conv_id, role="assistant", content=CHITCHAT_REPLY, standalone_query=query, plan=plan.public()
+        )
+        yield sse(
+            "retrieval",
+            {
+                "conversation_id": str(conv_id),
+                "user_message_id": str(user_msg),
+                "standalone_query": query,
+                "plan": plan.public(),
+                "sources": [],
+            },
+        )
+        yield sse("delta", {"content": CHITCHAT_REPLY})
+        yield sse(
+            "done",
+            {
+                "message_id": str(msg_id),
+                "status": "complete",
+                "intent": "chitchat",
+                "citations": [],
+                "model_called": False,
+            },
+        )
 
     async def _persist(
         self,
@@ -252,6 +316,7 @@ class RagService:
         sources: list[Source],
         model: str | None,
         outcome: dict[str, Any],
+        plan: QueryPlan | None = None,
     ) -> UUID:
         return await self.conversations.add_message(
             org,
@@ -260,6 +325,7 @@ class RagService:
             content=answer,
             standalone_query=query,
             citations=[s.public() for s in sources],
+            plan=plan.public() if plan else None,
             status=outcome["status"],
             model=model,
             error_code=outcome.get("error_code"),

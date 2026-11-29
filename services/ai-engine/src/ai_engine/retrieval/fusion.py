@@ -47,3 +47,28 @@ def fuse(
         merged.values(),
         key=lambda r: (-r["fused_score"], r["vector_rank"] or 10**6, r["keyword_rank"] or 10**6),
     )
+
+
+def fuse_lists(lists: list[list[dict[str, Any]]], limit: int) -> list[dict[str, Any]]:
+    """Merge several ranked result lists (one per query and knowledge base) with equal-weight RRF.
+
+    Each list's own order is the input; a chunk found by several queries is boosted. Evidence fields
+    keep their best value across lists, and `matched_queries` records which lists found the chunk.
+    """
+    merged: dict[str, dict[str, Any]] = {}
+    for li, hits in enumerate(lists):
+        for rank, hit in enumerate(hits, start=1):
+            key = str(hit["id"])
+            row = merged.get(key)
+            if row is None:
+                row = merged[key] = {**hit, "multi_score": 0.0, "matched_queries": []}
+            else:
+                for f in ("vector_score", "keyword_coverage", "keyword_score"):
+                    if hit.get(f) is not None and (row.get(f) is None or hit[f] > row[f]):
+                        row[f] = hit[f]
+            row["multi_score"] += 1 / (RRF_K + rank)
+            row["matched_queries"].append(li)
+    ranked = sorted(merged.values(), key=lambda r: -r["multi_score"])
+    for r in ranked:
+        r["score"] = round(r["multi_score"], 6)
+    return ranked[:limit]

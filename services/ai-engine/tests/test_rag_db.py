@@ -52,22 +52,27 @@ class ScriptedModel:
         self.base = ollama_server(**{"models": ["qwen3:8b", "all-minilm"], "embed_dim": 384, **base})
         self.reply: Reply = lambda body: "Refunds must be requested within thirty days [S1]."
         self.condense: Reply = lambda body: "How long do I have to request a refund?"
+        self.planner: Reply = lambda body: '{"sub_questions": [], "rewrites": []}'
         self.chats: list[dict[str, Any]] = []
         self.fail_chat = False
+        self.fail_planner = False
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         if request.url.path != "/api/chat":
             return self.base(request)
         body = json.loads(request.content)
         self.chats.append(body)
-        if self.fail_chat:
+        if self.fail_chat or (
+            self.fail_planner and "You prepare search queries" in body["messages"][0]["content"]
+        ):
             return httpx.Response(500, json={"error": "secret upstream detail"})
         system = body["messages"][0]["content"]
-        text = (
-            self.condense(body)
-            if system.startswith("Rewrite the user's latest message")
-            else self.reply(body)
-        )
+        if system.startswith("Rewrite the user's latest message"):
+            text = self.condense(body)
+        elif system.startswith("You prepare search queries"):
+            text = self.planner(body)
+        else:
+            text = self.reply(body)
         if not body.get("stream"):
             return httpx.Response(
                 200,
@@ -98,7 +103,12 @@ class ScriptedModel:
         return httpx.Response(200, content="\n".join(lines) + "\n")
 
     def answer_prompts(self) -> list[dict[str, Any]]:
-        return [c for c in self.chats if not c["messages"][0]["content"].startswith("Rewrite")]
+        return [
+            c for c in self.chats if not c["messages"][0]["content"].startswith(("Rewrite", "You prepare"))
+        ]
+
+    def planner_calls(self) -> list[dict[str, Any]]:
+        return [c for c in self.chats if c["messages"][0]["content"].startswith("You prepare")]
 
 
 # The fake embedding is a bag-of-words hash, so scores are lower than a real model's: tests use

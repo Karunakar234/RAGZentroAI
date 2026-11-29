@@ -329,6 +329,12 @@ BEGIN
     RAISE EXCEPTION 'non-array citations accepted';
   EXCEPTION WHEN check_violation THEN NULL;
   END;
+  BEGIN
+    INSERT INTO messages (organization_id, conversation_id, role, content, plan)
+      VALUES ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000c1', 'assistant', 'x', '[]');
+    RAISE EXCEPTION 'non-object plan accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
 END $$;
 
 -- 20. deleting a knowledge base removes its conversations and messages

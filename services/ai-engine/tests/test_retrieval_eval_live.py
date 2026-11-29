@@ -108,6 +108,58 @@ def test_retrieval_quality_by_strategy(tmp_path: Path) -> None:
                 + (f" | rerank errors {rerank_errors}" if strategy == "hybrid_rerank" else "")
             )
 
+        # ---- v0.6 routing: same hybrid retrieval, different query plans ----------------------------
+        multi = json.loads((BENCH / "questions.json").read_text())["multi"]
+        cut = 7  # compare every plan on the same number of passages
+        routing_results: dict[str, float] = {}
+        for routing in ("off", "auto", "expand"):
+            ranks = []
+            for item in questions:
+                body = c.post(
+                    f"/v1/knowledge-bases/{kb['id']}/search",
+                    headers=h,
+                    json={
+                        "query": item["q"],
+                        "k": 5,
+                        "strategy": "hybrid",
+                        "routing": routing,
+                        "planner_model": f"ollama/{CHAT}",
+                    },
+                ).json()
+                hits = [f"{x['title']}\n{x['content']}" for x in body["data"]]
+                ranks.append(
+                    first_relevant_rank(
+                        hits, lambda t, it=item: t.startswith(it["doc"]) and it["contains"] in t
+                    )
+                )
+            coverage, sources = [], []
+            for item in multi:
+                body = c.post(
+                    f"/v1/knowledge-bases/{kb['id']}/search",
+                    headers=h,
+                    json={
+                        "query": item["q"],
+                        "k": 5,
+                        "strategy": "hybrid",
+                        "routing": routing,
+                        "planner_model": f"ollama/{CHAT}",
+                    },
+                ).json()
+                hits = [f"{x['title']}\n{x['content']}" for x in body["data"][:cut]]
+                found = sum(
+                    any(t.startswith(doc) and phrase in t for t in hits) for doc, phrase in item["needs"]
+                )
+                coverage.append(found / len(item["needs"]))
+                sources.append((body.get("plan") or {}).get("source", "off"))
+            routing_results[routing] = sum(coverage) / len(coverage)
+            print(
+                f"routing {routing:6s} single-question {metrics(ranks).row()}"
+                f" | multi-evidence coverage@{cut} {routing_results[routing]:.3f}"
+                f" (all parts found: {sum(x == 1 for x in coverage)}/{len(multi)})"
+                f" | plan sources {sorted(set(sources))}"
+            )
+
     # floors that only a broken pipeline would miss
     assert results["vector"].recall_at_5 >= 0.5
     assert results["hybrid"].recall_at_5 >= 0.5
+    assert routing_results["off"] >= 0.5

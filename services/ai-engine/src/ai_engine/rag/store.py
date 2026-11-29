@@ -57,7 +57,7 @@ class ConversationStore:
     async def messages(self, org: UUID, conversation_id: UUID) -> list[dict[str, Any]]:
         async with self.db.tenant(org) as conn:
             cur = await conn.execute(
-                """SELECT id, role, content, standalone_query, citations, status, model, error_code, usage, created_at
+                """SELECT id, role, content, standalone_query, citations, status, model, error_code, usage, plan, created_at
                    FROM messages WHERE conversation_id = %s ORDER BY created_at, id""",
                 (conversation_id,),
             )
@@ -88,12 +88,13 @@ class ConversationStore:
         model: str | None = None,
         error_code: str | None = None,
         usage: dict[str, Any] | None = None,
+        plan: dict[str, Any] | None = None,
     ) -> UUID:
         async with self.db.tenant(org) as conn:
             cur = await conn.execute(
                 """INSERT INTO messages (organization_id, conversation_id, role, content, standalone_query, citations,
-                     status, model, error_code, usage)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                     status, model, error_code, usage, plan)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
                 (
                     org,
                     conversation_id,
@@ -105,6 +106,7 @@ class ConversationStore:
                     model,
                     error_code,
                     Jsonb(usage) if usage is not None else None,
+                    Jsonb(plan) if plan is not None else None,
                 ),
             )
             row = await cur.fetchone()

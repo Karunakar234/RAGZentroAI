@@ -1,7 +1,7 @@
 """Internal conversational RAG API (called by the api-gateway)."""
 
 from dataclasses import dataclass
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -45,8 +45,14 @@ class ChatIn(BaseModel):
     temperature: float | None = Field(default=0.2, ge=0, le=2)
     max_tokens: int | None = Field(default=1024, ge=1, le=8192)
     stream: bool = True
-    strategy: StrategyName | None = None  # default: the knowledge base's setting
+    strategy: StrategyName | None = None  # default: the knowledge base's setting (or the router's choice)
     filters: FiltersIn = Field(default_factory=FiltersIn)
+    routing: Literal["off", "auto", "expand"] = "auto"
+    knowledge_base_ids: list[UUID] = Field(
+        default_factory=list, max_length=4
+    )  # extra knowledge bases to search
+    history_budget_tokens: int = Field(default=1500, ge=0, le=16_000)
+    context_budget_tokens: int = Field(default=3000, ge=300, le=32_000)
 
     @field_validator("model")
     @classmethod
@@ -81,6 +87,14 @@ def build_rag_router(require_token: Any) -> APIRouter:
             conv = await c.conversations.get(org, body.conversation_id)
             if conv is None or conv["knowledge_base_id"] != kb_id:
                 return problem(404, "Not found", "No such conversation in this knowledge base.", "not_found")
+        extra: list[dict[str, Any]] = []
+        for other_id in dict.fromkeys(body.knowledge_base_ids):  # de-duplicated, order kept
+            if other_id == kb_id:
+                continue
+            other = await c.ingestion.get_kb(org, other_id)
+            if other is None:
+                return problem(404, "Not found", f"No such knowledge base: {other_id}.", "not_found")
+            extra.append(other)
         turn = ChatTurn(
             knowledge_base=kb,
             message=body.message,
@@ -93,6 +107,10 @@ def build_rag_router(require_token: Any) -> APIRouter:
             max_tokens=body.max_tokens,
             strategy=body.strategy,
             filters=body.filters.to_filters(),
+            routing=body.routing,
+            extra_knowledge_bases=extra,
+            history_budget_tokens=body.history_budget_tokens,
+            context_budget_tokens=body.context_budget_tokens,
         )
         if (body.strategy or kb["retrieval_strategy"]) == "hybrid_rerank" and not kb["rerank_model"]:
             return problem(

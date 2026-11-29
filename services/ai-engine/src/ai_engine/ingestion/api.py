@@ -9,7 +9,7 @@ import hashlib
 import re
 import unicodedata
 from dataclasses import dataclass
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -26,8 +26,9 @@ from ai_engine.llm.errors import ProviderError
 from ai_engine.llm.service import ModelService
 from ai_engine.llm.types import EmbeddingRequest, split_model_id
 from ai_engine.observability import correlation_id_var
-from ai_engine.retrieval.retriever import Params, Retriever
+from ai_engine.retrieval.retriever import Params, Retriever, Target, search_many
 from ai_engine.retrieval.schemas import FiltersIn, RetrievalSettingsIn, StrategyName
+from ai_engine.routing.planner import Planner
 
 
 @dataclass
@@ -117,6 +118,42 @@ class SearchIn(BaseModel):
     vector_weight: float | None = Field(default=None, ge=0, le=10)
     keyword_weight: float | None = Field(default=None, ge=0, le=10)
     filters: FiltersIn = Field(default_factory=FiltersIn)
+    # v0.6: preview the router. "auto"/"expand" may call `planner_model` to decompose or rephrase.
+    routing: Literal["off", "auto", "expand"] = "off"
+    planner_model: str | None = Field(default=None, min_length=3, max_length=200)
+
+    @model_validator(mode="after")
+    def _planner(self) -> "SearchIn":
+        if self.planner_model is not None:
+            split_model_id(self.planner_model)
+        return self
+
+
+def public_hit(h: dict[str, Any]) -> dict[str, Any]:
+    return jsonable({k: v for k, v in h.items() if k != "document_created_at"}) | {
+        "score": round(float(h["score"]), 4)
+    }
+
+
+async def routed_search(
+    c: IngestionContext, org: UUID, kb: dict[str, Any], body: "SearchIn", params: Params
+) -> Response:
+    """Plan the query like RAG chat does (without condensation or generation) and run the plan."""
+    cid = correlation_id_var.get()
+    # no planner model: rules only (no model call), whatever the routing mode
+    plan = await Planner(c.models).plan(
+        org, body.query, body.routing, body.planner_model, body.strategy is not None, cid
+    )
+    if plan.intent == "chitchat":
+        return JSONResponse({"query": body.query, "plan": plan.public(), "data": [], "timings_ms": {}})
+    params.strategy = body.strategy or plan.strategy or params.strategy  # type: ignore[assignment]
+    if plan.keyword_weight is not None and body.strategy is None:
+        params.keyword_weight = plan.keyword_weight
+    k_final = min(12, body.k + 2 * len(plan.sub_questions))
+    hits, info = await search_many(c.retriever, org, [Target(kb, params)], plan.queries, k_final, cid)
+    return JSONResponse(
+        {"query": body.query, "plan": plan.public(), **info, "data": [public_hit(h) for h in hits]}
+    )
 
 
 def build_ingestion_router(require_token: Any) -> APIRouter:
@@ -321,6 +358,8 @@ def build_ingestion_router(require_token: Any) -> APIRouter:
                 400, "No rerank model", "Set a rerank model on the knowledge base first.", "invalid_request"
             )
         try:
+            if body.routing != "off":
+                return await routed_search(c, org, kb, body, params)
             result = await c.retriever.search(org, kb, body.query, params, correlation_id_var.get())
         except ProviderError as exc:
             return (

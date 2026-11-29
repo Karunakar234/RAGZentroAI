@@ -1,5 +1,6 @@
 """One entry point for every retrieval strategy, used by the search API and by RAG chat."""
 
+import asyncio
 import time
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -8,7 +9,7 @@ from uuid import UUID
 from ai_engine.llm.errors import ProviderError
 from ai_engine.llm.service import ModelService
 from ai_engine.llm.types import EmbeddingRequest
-from ai_engine.retrieval.fusion import fuse
+from ai_engine.retrieval.fusion import fuse, fuse_lists
 from ai_engine.retrieval.rerank import Reranker, apply_scores
 from ai_engine.retrieval.store import Filters, RetrievalStore
 
@@ -133,3 +134,43 @@ class Retriever:
             lap("rerank", t)
             hits = head + tail
         return Result(hits=hits[: p.k], strategy=p.strategy, timings_ms=timings, rerank_error=rerank_error)
+
+
+@dataclass
+class Target:
+    """One knowledge base to search, with its parameters."""
+
+    kb: dict[str, Any]
+    params: Params
+
+
+MAX_SEARCHES = 24  # queries x knowledge bases per turn
+
+
+async def search_many(
+    retriever: "Retriever", org: UUID, targets: list[Target], queries: list[str], k: int, cid: str
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Run every query against every knowledge base concurrently and fuse the result lists (RRF).
+
+    A single query on a single knowledge base returns exactly what `search` returns.
+    """
+    started = time.perf_counter()
+    jobs = [(t, qi, q) for qi, q in enumerate(queries) for t in targets][:MAX_SEARCHES]
+    results = await asyncio.gather(*(retriever.search(org, t.kb, q, t.params, cid) for t, _, q in jobs))
+    for (t, qi, _), res in zip(jobs, results, strict=True):
+        for h in res.hits:
+            h["knowledge_base_id"] = str(t.kb["id"])
+            h["knowledge_base_name"] = t.kb["name"]
+            h["matched_queries"] = [qi]
+    hits = results[0].hits if len(jobs) == 1 else fuse_lists([r.hits for r in results], k)
+    stage_totals: dict[str, int] = {}
+    for r in results:
+        for name, ms in r.timings_ms.items():
+            stage_totals[name] = stage_totals.get(name, 0) + ms
+    info = {
+        "strategy": results[0].strategy if results else None,
+        "timings_ms": {**stage_totals, "total": int((time.perf_counter() - started) * 1000)},
+        "rerank_error": next((r.rerank_error for r in results if r.rerank_error), None),
+        "searches": len(jobs),
+    }
+    return hits, info
