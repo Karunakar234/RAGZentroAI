@@ -1,6 +1,15 @@
 # Performance Report
 
-_Version 0.7.0 · 2026-11-29 · Sandbox: Linux x86_64, 16 vCPU, 7 GB RAM. Loopback, single client, sequential requests; no load testing yet._
+_Version 0.8.0 · 2026-11-29 · Sandbox: Linux x86_64, 16 vCPU, 7 GB RAM. Loopback, single client, sequential requests; no load testing yet._
+
+## v0.8 measurements (agent runs)
+| Measurement | Result |
+|---|---|
+| Platform overhead per run: 2 searches + answer, real PostgreSQL, instant fake model (25 runs, local) | p50 **34.1 ms**, p95 **42.0 ms** (3 model calls, 2 retrievals, 4 step rows, usage updates) |
+| Real run in CI (`qwen3:0.6b` + `all-minilm`, CPU runner, two-part question) | **5.5–7.0 s** end to end in two runs; 3 model calls, 1,376 tokens, 1 search |
+| Bound per run | ≤ `max_model_calls` (default 10) model calls; every step persists one row and updates the run's usage |
+
+**Interpretation:** the agent's own overhead is small next to model time. Each step is a full model call, so agent runs cost several times a chat turn; budgets cap this.
 
 ## v0.7 measurements (corrective pipeline)
 | Measurement | Result |

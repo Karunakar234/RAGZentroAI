@@ -74,6 +74,26 @@ POST /knowledge-bases/{id}/chat ─▶ store user message
 ```
 See ADR-017 (grounding contract) and ADR-018 (prompt-injection posture).
 
+## Agentic RAG (v0.8)
+```
+POST /knowledge-bases/{id}/agent-runs ─▶ agent_runs row (budgets, options)        [org from the principal]
+  loop (state = steps in the DB):
+  ├─ budget check in code: steps · model calls (1 kept for the answer) · tokens · cost · wall time
+  ├─ model ─▶ one JSON decision {note, action, input}   (<think> discarded; transcript = prior steps,
+  │          each observation inside <observation> tags, neutralized)
+  ├─ action "answer" ─▶ leave loop
+  ├─ unknown tool ─▶ refused │ invalid input ─▶ error fed back │ same call as before ─▶ refused
+  │    (3 consecutive ─▶ stop: loop_detected / invalid_output)
+  ├─ side_effects tool ─▶ step awaiting_approval + agent_approvals row ─▶ run paused, NOT executed
+  │    POST …/approvals/{id} {approve} (X-Actor from the gateway) ─▶ execute or deny ─▶ resume from DB
+  └─ read-only tool (search · list_documents · read_document · web_search*) ─▶ observation + evidence
+       ─▶ agent_steps row (note, tool, validated input, observation, evidence, status, ms)
+  answer: evidence ─▶ S#/W# sources (dedupe, ≤ 8, context budget) ─▶ none? "insufficient evidence"
+     (no model call) ─▶ rag/prompt.build_messages ─▶ ModelService.complete ─▶ citations ⊆ sources
+     ─▶ verify ─▶ run row (answer, citations, verification, usage, status, stop_reason)
+```
+`* only when the server has a web search URL and the run asks for it.` See ADR-024.
+
 ## Data model (V1)
 `organizations` → `users`, `knowledge_bases` → `documents` → `document_chunks` (embedding `vector(768)`, generated `tsvector`, `parent_chunk_id` for parent-child retrieval) and `audit_events`. Every tenant-owned table has `organization_id` and a **forced RLS policy** keyed on the session setting `app.current_org`. When the setting is missing, queries return zero rows (fail closed).
 
@@ -81,6 +101,6 @@ See ADR-017 (grounding contract) and ADR-018 (prompt-injection posture).
 | Milestone | Change |
 |---|---|
 | v0.3 ✅ | Ingestion pipeline (async jobs table + worker in ai-engine), embedding batches, document versioning (see above) |
-| v0.4–v0.7 | RAG strategy modules behind one `RetrievalStrategy` interface, each with its own tests and benchmarks |
+| v0.4–v0.8 ✅ | RAG modules (chat, hybrid retrieval, routing, corrective, agent), each with its own tests and benchmarks |
 | v0.18 | OIDC resource server (JWT), RBAC, per-request `SET app.current_org`, audit trail |
 | v0.19 | OpenTelemetry tracing, Prometheus metrics, Grafana dashboards, Langfuse |

@@ -6,14 +6,14 @@ RAGZentro AI is an open-source, local-first platform for retrieval-augmented gen
 
 [![CI](https://github.com/Karunakar234/RAGZentroAI/actions/workflows/ci.yml/badge.svg)](https://github.com/Karunakar234/RAGZentroAI/actions/workflows/ci.yml)
 
-> **Status: v0.7.0 — Corrective & adaptive RAG (verified).** Ask questions about your documents in the AI Chat:
-> - Answers cite their passages and say so when the documents don't cover a question.
-> - Retrieved passages are graded, and the search retries with a rewritten query when evidence is missing.
-> - Each cited statement is checked against its sources, and unsupported or uncited statements are flagged.
+> **Status: v0.8.0 — Agentic RAG (verified).** Ask questions about your documents in the AI Chat, or give a task to the research agent on the Agent Runs page:
+> - The agent searches and reads your documents step by step with read-only tools, within hard budgets (steps, model calls, tokens, cost, time), and every step is saved.
+> - Repeated calls are refused, and any future action with side effects waits for a person's approval.
+> - Answers cite their passages, say so when the documents don't cover a question, and each cited statement is checked against its sources.
+> - Chat grades retrieved passages, retries with a rewritten query when evidence is missing, splits multi-part questions and can search several knowledge bases.
 > - Web search can fill gaps if you enable it, and is always labelled.
-> - Multi-part questions are split, and several knowledge bases can be searched at once.
 >
-> Agentic RAG (a tool-using agent with budgets and history) arrives in v0.8. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) and [ROADMAP.md](ROADMAP.md).
+> GraphRAG arrives in v0.9. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) and [ROADMAP.md](ROADMAP.md).
 
 ## Architecture at a glance
 ```
@@ -58,6 +58,12 @@ curl http://localhost:8080/api/v1/knowledge-bases/$KB/search -H "Authorization: 
 # Ask a question (Server-Sent Events; add "conversation_id" for follow-ups, "stream": false for JSON)
 curl -N http://localhost:8080/api/v1/knowledge-bases/$KB/chat -H "Authorization: Bearer $RAGZ_API_KEY" \
   -H "Content-Type: application/json" -d '{"message":"What is the refund policy?","model":"ollama/qwen3:8b"}'
+
+# Give the research agent a task with budgets (SSE: run, step, approval, answer, done), then read its history
+curl -N http://localhost:8080/api/v1/knowledge-bases/$KB/agent-runs -H "Authorization: Bearer $RAGZ_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"question":"Compare the refund and shipping policies","model":"ollama/qwen3:8b","budgets":{"max_steps":6,"max_seconds":120}}'
+curl http://localhost:8080/api/v1/agent-runs/$RUN -H "Authorization: Bearer $RAGZ_API_KEY"
 ```
 
 ## Quick start (without Docker)

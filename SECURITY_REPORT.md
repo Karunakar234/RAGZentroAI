@@ -1,6 +1,21 @@
 # Security Report
 
-_Version 0.7.0 · 2026-11-29_
+_Version 0.8.0 · 2026-11-29_
+
+## v0.8 review (agentic RAG)
+| Threat | Control | Evidence |
+|---|---|---|
+| The model calls a tool that does not exist or should not be reachable (e.g. `delete_document`) | Fixed allow-list in code; unknown names are refused and never executed; inputs validated by pydantic | integration (`delete_document` refused, documents intact; invalid `k` rejected) |
+| Side effects without consent | `side_effects=True` tools are never run by the loop; the run pauses with one pending approval (unique index); only `approve: true` executes, once; decisions are final and record the gateway's credential label (`X-Actor` cannot be set by a client) | integration (not executed before approval, executed exactly once after, second decision 404, denial not executed) + gateway test (client `X-Actor` dropped) |
+| Prompt injection through documents | Observations are wrapped in `<observation>` tags with tag look-alikes neutralized; the system prompt declares them data. The guarantees are tested with a model scripted to **obey** the injection: it still cannot escape the tags, cannot run a side effect without approval, and cannot delete anything | integration (hostile document) |
+| Prompt injection through tool outputs (web results, document titles) | Same neutralization for web titles/snippets and listed titles; web errors become a fixed message (no internal URLs) | unit (hostile web result and title; failing web search) |
+| Cross-tenant / cross-knowledge-base access by the agent | Organization and knowledge base come from the request, not the model; `read_document` verifies the document's knowledge base; RLS on all three tables plus same-organization triggers | integration (other knowledge base → "No such document"; other tenant → 404 on run, list, approval, delete) + `checks.sql` 22 |
+| Runaway cost or time | Steps, model calls, tokens, cost and wall time enforced before each call; wall time also a per-call timeout; server caps (12 steps, 24 calls, 200k tokens, $5, 600 s) | unit (limits) + integration (each stop reason) |
+| Loops | Normalized call signatures; repeats refused; 3 consecutive refusals stop the run | integration |
+| Leaking model or tool errors | Provider failures end the run with `model_error:<code>` and a fixed message; tool exceptions become a fixed observation | integration (upstream detail absent) + unit |
+| Hidden reasoning exposure | `<think>` blocks are stripped before parsing; only the one-line `note` is stored | unit |
+
+Remaining (tracked): a run streamed over SSE stops when the client disconnects and stays `running` in history (no cleanup job yet; REL-002). Per-organization rate and spending limits remain v0.18.
 
 ## v0.7 review (corrective RAG and web fallback)
 | Threat | Control | Evidence |

@@ -1,20 +1,39 @@
 # Test Results
 
-_Updated: 2026-11-29 (v0.7.0) · Local: Linux sandbox, Python 3.13.18, Node 22.23.5, PostgreSQL 16.15 + pgvector 0.6.0, Google Chrome · CI: GitHub Actions ubuntu-latest, Temurin 21, pgvector/pgvector:pg16 (pgvector 0.8.7), Ollama (latest) with `qwen3:0.6b` + `all-minilm`._
+_Updated: 2026-11-29 (v0.8.0) · Local: Linux sandbox, Python 3.13.18, Node 22.23.5, PostgreSQL 16.15 + pgvector 0.6.0, Google Chrome · CI: GitHub Actions ubuntu-latest, Temurin 21, pgvector/pgvector:pg16 (pgvector 0.8.7), Ollama (latest) with `qwen3:0.6b` + `all-minilm`._
 
-CI runs [46225821785](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46225821785) and [46226195069](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46226195069) on `feat/v0.7-corrective`: **7/7 jobs green** in both, no flaky retries. Counts are from the second run. Only results that actually ran are counted.
+CI run [46282425093](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46282425093) on `feat/v0.8-agentic` (commit `095146c`): **7/7 jobs green**, no flaky retries. The previous run [46282031568](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46282031568) failed 1 gateway test (agent-route input errors returned 500 instead of 400: the exception advice did not cover the new controller); fixed and re-run. Counts are from the green run. Only results that actually ran are counted.
 
 | Suite | Where | Discovered | Executed | Passed | Failed | Skipped | Blocked | Coverage |
 |---|---|---|---|---|---|---|---|---|
-| database behavioural checks (as `ragz_app`) | local + CI | 22 | 22 | 22 | 0 | 0 | 0 | n/a |
-| ai-engine (pytest; unit + fake servers + real Postgres as `ragz_app`) | local + CI | 238 | 230 | 230 | 0 | 8 (live-model tests, run in the LLM job) | 0 | **93.8%** lines+branches |
-| ai-engine **live** (real Ollama + real PostgreSQL, incl. retrieval, routing and answer evaluation) | CI | 9 | 9 | 9 | 0 | 0 | 0 | n/a |
-| api-gateway (JUnit 5, incl. Flyway V1–V7 on real Postgres) | CI | 45 | 45 | 45 | 0 | 0 | 0 | JaCoCo artifact (% not read) |
-| web unit (Vitest) | local + CI | 47 | 47 | 47 | 0 | 0 | 0 | not re-measured this iteration |
-| web E2E + axe (Playwright, desktop + mobile) | local + CI | 64 | 61 | 61 | 0 | 3 (intentional, desktop-only) | 0 | n/a |
+| database behavioural checks (as `ragz_app`) | local + CI | 23 | 23 | 23 | 0 | 0 | 0 | n/a |
+| ai-engine (pytest; unit + fake servers + real Postgres as `ragz_app`) | local + CI | 265 | 256 | 256 | 0 | 9 (live-model tests, run in the LLM job) | 0 | **94%** lines+branches (local 94.2%) |
+| ai-engine **live** (real Ollama + real PostgreSQL, incl. retrieval, routing, answer evaluation and the agent) | CI | 10 | 10 | 10 | 0 | 0 | 0 | n/a |
+| api-gateway (JUnit 5, incl. Flyway V1–V8 on real Postgres) | CI | 50 | 50 | 50 | 0 | 0 | 0 | JaCoCo artifact (% not read) |
+| web unit (Vitest) | local + CI | 54 | 54 | 54 | 0 | 0 | 0 | not re-measured this iteration |
+| web E2E + axe (Playwright, desktop + mobile) | local + CI | 72 | 69 | 69 | 0 | 3 (intentional, desktop-only) | 0 | n/a |
 | tutorials | local + CI | 21 | 21 | 21 | 0 | 0 | 0 | n/a |
 | full-stack smoke (Docker Compose, real containers, real Ollama embeddings) | CI | 21 assertions | 21 | 21 | 0 | 0 | 0 | n/a |
-| **Total** | | **467** | **456** | **456** | **0** | **11** | **0** | |
+| **Total** | | **516** | **504** | **504** | **0** | **12** | **0** | |
+
+Locally the same ai-engine suite ran 255 passed / 10 skipped (one extra environment-dependent skip), and the web E2E suite ran 69 passed / 3 skipped against a production build.
+
+## What the v0.8 agent tests prove
+- **Unit (9):** decision parsing (code fences, `<think>` discarded even when it contains JSON, aliases, broken JSON, note length); call-signature normalization; budget caps; usage round trip; hard limits for time (including time before a pause), tokens and cost; source deduplication and numbering; tool validation and descriptions; a failing tool becomes a fixed observation; hostile web results and document titles neutralized; web failure and rerank without a model.
+- **Integration (17), real PostgreSQL with a scripted model:**
+  - A multi-step run answers with citations, verification and stored history; the second decision saw the first observation as delimited data.
+  - `list_documents` / `read_document` and JSON mode.
+  - Evidence gate: no passages → insufficient evidence and zero answer-model calls.
+  - Budgets: `max_steps`, `max_model_calls` (one call kept for the answer), `max_tokens` (hard stop, nothing spent beyond it).
+  - Loops: a repeated call in other spelling is refused; three refusals stop the run. Three unreadable replies stop it.
+  - Unknown tools refused (documents intact); invalid input reported to the model.
+  - Approvals: not executed before approval, executed exactly once after, final decisions, denial reported to the model.
+  - Tenants: another organization cannot see, list, decide, start on or delete runs.
+  - Prompt injection: a model that **obeys** a hostile document still cannot break out of the observation tags, run a side effect or delete documents.
+  - `read_document` cannot reach another knowledge base's document. Model failure → `failed` without upstream details. Input validation (blank, unqualified model, over-cap budgets, web not configured).
+- **Live (CI):** a two-part question with real models; the run's guarantees are asserted and every step is printed (results in IMPLEMENTATION_STATUS).
+- **Gateway (5):** authentication; SSE pass-through with the principal's organization; approvals carry the credential label and ignore a client `X-Actor`; history routes; input validation before forwarding.
+- **Web:** 7 unit tests (event reducer, resumed steps, stored runs, stop reasons, meters, step titles, budget clamping) and 4 E2E tests × 2 projects (live run with meters and cited answer + axe; approval → deny → continues; history reopen; gateway down).
 
 ## What the v0.7 corrective tests prove
 - **Unit (13):** grading thresholds; flag parsing (6 shapes); sentence splitting; content words; lexical support math; verification without a model (unknown ids → uncited); web results filtered and bounded; private and metadata addresses refused; web errors contained.

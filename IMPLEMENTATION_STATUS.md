@@ -1,6 +1,6 @@
 # Implementation Status
 
-_Last updated: 2026-11-29 · Current version: **0.7.0** · Previous: 0.6.0_
+_Last updated: 2026-11-29 · Current version: **0.8.0** · Previous: 0.7.0_
 
 Legend: ✅ verified by tests that actually ran (locally or in CI) · 🟡 implemented, verification pending · ⬜ not started
 
@@ -235,16 +235,55 @@ Monorepo, Next.js / Spring Boot / FastAPI services, PostgreSQL + pgvector, RLS t
 | Model-context-aware budgets; HyDE / step-back prompting | v0.8 |
 | Bigger evaluation set, stronger models, significance testing | v0.17 |
 
-## Overall progress
-7 of 20 releases verified complete (v0.1–v0.7). Counted by releases, not by estimated effort.
+## v0.8: Agentic RAG (✅ complete, verified 2026-11-29)
+| Area | Item | Status | Evidence |
+|---|---|---|---|
+| Agent loop | ReAct-style: one JSON decision per step (`note`, `action`, `input`), observation fed back, `answer` ends the loop; `<think>` discarded | ✅ | unit (decision parsing, 6 shapes) + integration (multi-step run) + **live CI run** |
+| Tools | `search` (vector / keyword / hybrid / hybrid_rerank), `list_documents`, `read_document` (own knowledge base only), `web_search` (opt-in twice); pydantic-validated inputs | ✅ | integration (each tool; JSON mode) + unit (validation, rerank without model, web) |
+| Budgets | Steps, model calls (1 reserved for the answer), tokens, cost, wall time (also per-call timeout); server caps; clear `stop_reason` | ✅ | integration (`max_steps`, `max_model_calls`, `max_tokens`) + unit (time, cost, tokens, time across a pause). Cost is unit-tested only: no priced provider in CI |
+| Loop prevention | Normalized call signatures; repeats refused; 3 consecutive refusals → `loop_detected`; 3 unreadable replies → `invalid_output` | ✅ | integration + unit (normalization) |
+| Execution history | V8 `agent_runs` / `agent_steps` / `agent_approvals` (forced RLS, same-organization triggers): question, model, budgets, options, usage, status, stop reason, answer, citations, verification; per step note, tool, input, observation, evidence, status, duration | ✅ | `checks.sql` 22 + integration (stored run, list, delete, other tenant 404) |
+| Approval gate | `side_effects` tools never executed by the loop; one pending approval per run; approve executes once, deny is reported to the model; actor recorded from the gateway | ✅ | integration (test-only `send_email`: approve, deny, final decision, other tenant) + gateway test |
+| Untrusted tool output | `<observation>` tags neutralized in documents, web results and titles; guarantees hold even when the model obeys an injection | ✅ | integration (hostile document) + unit (hostile web result and title) |
+| Grounded answer | Found passages → `S#`/`W#` via `rag/prompt.py`; evidence gate; citations ⊆ sources; verification | ✅ | integration (cited answer, no-evidence gate with zero answer calls) + **live: 2 citations, 2/2 statements supported** |
+| Gateway | `/api/v1/knowledge-bases/{id}/agent-runs`, `/api/v1/agent-runs[/{id}]`, approvals; org from principal; `X-Actor` from the credential | ✅ | `AgentProxyTest` (5) |
+| Web | Agent Runs page: start with budgets, live steps, meters, approval card, cited and verified answer, history (reopen, delete) | ✅ | 7 unit + 4 E2E × 2 projects + axe |
 
-## Next milestone: v0.8 Agentic RAG
+**Live CI run (`qwen3:0.6b` + `all-minilm`, two-part question "daily meal allowance, and hotel limit in New York?"), runs 46282031568 and 46282425093:**
+- Both runs: 1 search (the model combined both parts into one query), 2 passages found, then `answer`. 3 model calls, 1,376 tokens, 5.5–7.0 s.
+- Answer: "The daily meal allowance is 60 dollars [S1]. In New York, employees may book hotels up to 250 dollars per night [S2]." Both statements verified as supported.
+- So the loop, tools, persistence and grounded answer work with a real model. The 0.6B model did **not** split the question into two searches; that behaviour is only shown with a scripted model.
+
+**v0.8 acceptance criteria:**
+1. ✅
+2. ✅ Cost budget verified by unit tests only (local models report no cost).
+3. ✅
+4. ✅ Model calls are counted per run (and each call is in `model_usage`); linking `model_usage` rows to a run and step is not done yet.
+5. ✅ Gate tested with a test-only tool; no side-effecting tool ships.
+6. ✅
+7. ✅
+8. ✅ Live run completes a two-part question with citations, in one search (see above).
+
+### Not in v0.8 (tracked, not claimed)
+| Item | Planned |
+|---|---|
+| Runs that keep going after the browser disconnects (background execution) and cleanup of runs left `running` (REL-002) | v0.16 |
+| Linking each `model_usage` row to its run and step | v0.14 |
+| Native provider tool/function calling (JSON decisions are used today) | v0.12 |
+| Side-effecting tools (connectors, email) behind the approval gate | v0.12 |
+| Multi-agent supervisor/verifier; cross-feature Execution History | v0.14 |
+| Agent evaluation set (task success, steps, cost) with stronger models | v0.17 |
+
+## Overall progress
+8 of 20 releases verified complete (v0.1–v0.8). Counted by releases, not by estimated effort.
+
+## Next milestone: v0.9 GraphRAG
 Acceptance criteria:
-1. A tool-using retrieval agent (ReAct-style loop) whose tools are read-only and allow-listed: search a knowledge base (any strategy), read a document's chunks, list documents, and the v0.7 web search when enabled.
-2. Hard budgets per run, enforced in code: maximum steps, model calls, tokens, cost and wall time; the run stops with a clear reason when a budget is hit.
-3. Loop prevention: repeated identical tool calls are detected and refused; the agent must make progress or stop.
-4. Execution history: every run, step, tool call (input and output summary), model call, cost and outcome is stored (RLS) and viewable.
-5. Tool permissions are code-enforced; any future tool with side effects requires human approval (approval gate in place, even if no such tool ships in v0.8).
-6. Tool outputs are untrusted: they cannot change the agent's instructions or permissions (prompt-injection tests with hostile documents and hostile tool outputs).
-7. The final answer keeps v0.4–v0.7 guarantees: citations, insufficient-evidence behaviour and verification.
-8. Web: Agent runs page (start a run, live steps, budgets used, history list); live CI test with a real model completing a multi-step question.
+1. Entity and relation extraction during ingestion (opt-in per knowledge base), with the model's output validated against a schema and linked to the source chunks.
+2. A graph store behind an interface: PostgreSQL tables (RLS) first; a Neo4j adapter optional and tested when configured.
+3. Graph retrieval: entity lookup, neighbourhood expansion with bounded hops, and fusion with vector/keyword results; every graph fact cites its source chunks.
+4. Global questions ("what are the main themes…") answered from community or entity summaries, with citations.
+5. Tenant isolation and prompt-injection tests for extracted entities (document text cannot create privileged graph content).
+6. Benchmark: multi-hop questions where graph retrieval is compared with v0.5 hybrid retrieval on real embeddings in CI; results reported as measured.
+7. Web: Graph Explorer page (entities, relations, source chunks) and a graph option in chat and agent search.
+8. Re-ingesting or deleting a document updates or removes its graph facts.

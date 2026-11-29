@@ -2,6 +2,23 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: SemVer (0.x = pre-release).
 
+## [0.8.0] - 2026-11-29: Agentic RAG
+### Added
+- **Research agent** (`POST /api/v1/knowledge-bases/{id}/agent-runs`, SSE by default): a ReAct-style loop. The model picks one tool per step as a JSON decision, reads the result, and decides when it has enough evidence.
+  - **Tools (read-only, allow-listed in code):** `search` (any retrieval strategy), `list_documents`, `read_document` (only documents of the run's knowledge base), and `web_search` when the server has `RAGZ_WEB_SEARCH_URL` and the request sets `web_search: true`.
+  - Every tool input is validated (pydantic) before it runs. Unknown tools are refused and never executed; invalid input is reported back to the model.
+  - The model writes a one-line public `note` per step. Hidden reasoning (`<think>`) is discarded, never stored or shown.
+- **Hard budgets per run, enforced in code:** steps (≤ 12), model calls (≤ 24, one is always kept for the final answer), tokens (≤ 200k), cost in USD (≤ 5; only paid providers report cost) and wall time (≤ 600 s, also applied as a timeout on each model call). Time used before a pause counts after resuming. When a budget is hit, the run stops with `stop_reason` (`max_steps`, `max_model_calls`, `max_tokens`, `max_cost_usd`, `max_seconds`).
+- **Loop prevention:** a call identical to an earlier one (same tool, same normalized input: case, whitespace and defaults ignored) is refused. Three consecutive refusals end the run with `loop_detected`; three unreadable replies end it with `invalid_output`.
+- **Execution history (V8: `agent_runs`, `agent_steps`, `agent_approvals`, forced RLS, same-organization triggers):** question, model, budgets, options, usage, status, stop reason, answer, citations and verification per run; per step the note, tool, validated input, the observation the model saw, the evidence passages, status and duration. `GET /api/v1/agent-runs[/{id}]`, `DELETE /api/v1/agent-runs/{id}`.
+- **Approval gate:** a tool marked `side_effects=True` is never executed by the loop. The run pauses (`awaiting_approval`) with a pending approval (at most one per run, enforced by a unique index). `POST /api/v1/agent-runs/{id}/approvals/{approvalId}` with `{"approve": true|false}` records the decision with the authenticated credential label (`X-Actor`, set by the gateway, never by the client) and continues the run from the database. A decision is final. No side-effecting tool ships in v0.8; the gate is tested with a test-only tool.
+- **Grounded final answer with the v0.4–v0.7 guarantees:** the passages the agent found become `S#`/`W#` sources rendered through `rag/prompt.py`; no passages → "insufficient evidence" with no model call; citations are checked against the sources; verification (`lexical` default, `model`, `off`).
+- **Web: Agent Runs page** (`/agents`): start a run with budgets, live steps with their observations, budget meters, an approval card (approve or deny), the cited and verified answer, and a history list to reopen or delete runs.
+- **Live CI test** with real `qwen3:0.6b` and `all-minilm` on a two-part question.
+### Changed
+- Navigation: "Agent Builder" became "Agent Runs" (available). Cross-feature "Execution History" moves to v0.14 (multi-agent); agent history lives on the Agent Runs page.
+- The gateway's `AiEngineProxy` can send `X-Actor` (credential label only).
+
 ## [0.7.0] - 2026-11-29: Corrective & adaptive RAG
 ### Added
 - **Relevance grading** (chat option `corrective`, default `auto`):

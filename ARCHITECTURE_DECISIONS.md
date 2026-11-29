@@ -165,3 +165,18 @@ Next.js 16.4.6 · React 19.3 · Tailwind 4.3 · TanStack Query 5.108 · Spring B
 **Consequences:**
 - No silent mixing of internal knowledge and the open web.
 - Web snippets are short and untrusted, so answers from them are weaker and are labelled as such.
+
+## ADR-024: A read-only agent whose state lives in the database (accepted, v0.8)
+**Context.** v0.8 adds a tool-using agent. Agents can loop, overspend and be steered by text they read, and the platform will later add tools with side effects.
+
+**Decision.**
+- **JSON decisions, not native tool calling.** The model replies with one JSON object (`note`, `action`, `input`). This works with every provider and small local models; native function calling can be added behind the same validator later. The `note` is a short public rationale; hidden reasoning is discarded.
+- **The allow-list and permissions are code.** Tools are registered in `Toolbox`; the model can only name them. Inputs are validated by pydantic before running. `read_document` checks the document's knowledge base. The organization and knowledge base are bound from the authenticated request, never from model output.
+- **Side effects need a recorded human decision.** A tool with `side_effects=True` is never executed by the loop: the run pauses with a pending approval (one per run, DB-enforced) and resumes only after `approve`. The decision records the credential label sent by the gateway.
+- **Budgets are checked before every model call** (steps, model calls with one reserved for the answer, tokens, cost, wall time; wall time is also a per-call timeout). Tokens, cost and time are hard: when exhausted, no further call is made, including the answer.
+- **Loop prevention by call signature** (tool + normalized input). Repeats are refused, not executed; three consecutive refusals or unreadable replies stop the run.
+- **State lives in the database.** Each step stores the observation the model saw and its evidence, so a paused run resumes from storage (no in-process state), and every run is auditable.
+- **The final answer reuses the RAG contract** (ADR-017/018): sources rendered by `rag/prompt.py`, evidence gate, citations limited to found sources, verification.
+
+**Consequences.** A run is synchronous with the request (SSE) and stops if the client disconnects; background runs come with workflows (v0.16). The JSON protocol depends on the model following instructions: small models may answer early or combine sub-questions into one search (observed with `qwen3:0.6b` in CI). Cost budgets only bite on providers that report prices.
+
