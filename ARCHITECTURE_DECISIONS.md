@@ -206,3 +206,15 @@ Next.js 16.4.6 · React 19.3 · Tailwind 4.3 · TanStack Query 5.108 · Spring B
 
 **Consequences.** The engine image grows by the OCR packages. OCR quality depends on scan quality and language data (English is installed; others need `tesseract-ocr-<lang>`). PDF tables with merged cells or no column gaps are read as text. Image descriptions from small models can be wrong (CI's `moondream` called a white background "a flag"); they are labelled so readers can judge them.
 
+
+## ADR-027: Model-written SQL runs only in a per-query SQLite sandbox over allow-listed snapshots (accepted, v0.11)
+**Context.** v0.11 lets a model write SQL over user tables. Validating SQL text with a parser is easy to get wrong (dialects, comments, functions with side effects), and running model SQL on a customer's live database risks writes, heavy queries and data the user did not mean to share.
+
+**Decision.**
+- **One execution place:** a fresh in-memory SQLite database per query, loaded with only the enabled tables and allowed columns of the knowledge bases in scope. Objects outside the allow-list are not loaded, so they are invisible rather than refused.
+- **Validation by the engine, not by parsing:** SQLite's authorizer callback permits SELECT, reads of loaded columns and a fixed list of pure functions; everything else (PRAGMA, ATTACH, writes, DDL, recursive CTEs, schema tables) is denied. `query_only`, SQLite limits, double-quoted string literals off, one statement, a deadline and row/character caps complete it. The row cap is the enforced LIMIT; the SQL is not rewritten.
+- **External PostgreSQL is a snapshot source:** a validated, read-only, time-limited import of picked tables and columns, with the connection string encrypted and never returned. Model SQL never reaches it.
+- **No new dependency:** stdlib `csv` and `sqlite3`, the existing `defusedxml` and `psycopg`.
+- **Results are sources:** neutralized tables cited as `D1…` with their SQL, labelled in the prompt (rule 8) and in the UI.
+
+**Consequences.** Answers reflect the last import until a re-sync. Every query reloads the in-scope rows (fine up to the 100,000-row limit; large data needs a cached per-version database). SQLite's dialect is what the model must write; small models handle common aggregates (6/8 in CI) but not joins reliably.

@@ -1,24 +1,32 @@
 # Test Results
 
-_Updated: 2026-11-29 (v0.10.0) · Local: Linux sandbox, Python 3.13.18, Node 22.23.5, PostgreSQL 16.15 + pgvector 0.6.0, Tesseract 5.3.4, Poppler 24.02, Google Chrome · CI: GitHub Actions ubuntu-latest, Temurin 21, pgvector/pgvector:pg16 (pgvector 0.8.7), neo4j:5-community, Tesseract + Poppler from apt, Ollama (latest) with `qwen3:0.6b` + `all-minilm` + `moondream`._
+_Updated: 2026-11-29 (v0.11.0) · Local: Linux sandbox, Python 3.13.18, Node 22.23.5, PostgreSQL 16.15 + pgvector 0.6.0, Tesseract 5.3.4, Poppler 24.02, Google Chrome · CI: GitHub Actions ubuntu-latest, Temurin 21, pgvector/pgvector:pg16 (pgvector 0.8.7), neo4j:5-community, Tesseract + Poppler from apt, Ollama (latest) with `qwen3:0.6b` + `all-minilm` + `moondream`._
 
-CI run [46311661743](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46311661743) on `feat/v0.10-multimodal` (commit `d62189e`): **7/7 jobs green**, no flaky retries. The first run, [46310940365](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46310940365), passed every test but failed the dependency audit (`pip-audit`): Pillow 12.3.0 had 42 known advisories. The pin was raised to 13.0.0, which fixes them, before any merge.
+CI run [46320283046](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46320283046) on `feat/v0.11-structured-data` (commit `2afb761`): **7/7 jobs green**, no flaky retries. The previous commit's run, [46319346080](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46319346080), was also fully green (first benchmark measurement); the first push's live job was cancelled by the next push, not failed.
 
 Counts are from the green run. Only results that actually ran are counted.
 
 | Suite | Where | Discovered | Executed | Passed | Failed | Skipped | Blocked | Coverage |
 |---|---|---|---|---|---|---|---|---|
-| database behavioural checks (as `ragz_app`) | local + CI | 25 | 25 | 25 | 0 | 0 | 0 | n/a |
-| ai-engine (pytest; unit + fake servers + real Postgres as `ragz_app` + real Neo4j + real Tesseract/Poppler) | local + CI | 349 | 338 | 338 | 0 | 11 (live-model tests, run in the LLM job) | 0 | **94%** lines+branches |
-| ai-engine **live** (real Ollama + real PostgreSQL; incl. graph and multimodal benchmarks) | CI | 12 | 12 | 12 | 0 | 0 | 0 | n/a |
-| api-gateway (JUnit 5, incl. Flyway V1–V10 on real Postgres) | CI | 54 | 54 | 54 | 0 | 0 | 0 | JaCoCo artifact (% not read) |
-| web unit (Vitest) | local + CI | 59 | 59 | 59 | 0 | 0 | 0 | not re-measured this iteration |
-| web E2E + axe (Playwright, desktop + mobile) | local + CI | 88 | 85 | 85 | 0 | 3 (intentional, desktop-only) | 0 | n/a |
+| database behavioural checks (as `ragz_app`) | local + CI | 26 | 26 | 26 | 0 | 0 | 0 | n/a |
+| ai-engine (pytest; unit + fake servers + real Postgres as `ragz_app` + a second real database for imports + real Neo4j + real Tesseract/Poppler) | local + CI | 409 | 397 | 397 | 0 | 12 (live-model tests, run in the LLM job) | 0 | **93%** lines+branches |
+| ai-engine **live** (real Ollama + real PostgreSQL; incl. graph, multimodal and text-to-SQL benchmarks) | CI | 13 | 13 | 13 | 0 | 0 | 0 | n/a |
+| api-gateway (JUnit 5, incl. Flyway V1–V11 on real Postgres) | CI | 57 | 57 | 57 | 0 | 0 | 0 | JaCoCo artifact (% not read) |
+| web unit (Vitest) | local + CI | 65 | 65 | 65 | 0 | 0 | 0 | not re-measured this iteration |
+| web E2E + axe (Playwright, desktop + mobile) | local + CI | 94 | 91 | 91 | 0 | 3 (intentional, desktop-only) | 0 | n/a |
 | tutorials | local + CI | 21 | 21 | 21 | 0 | 0 | 0 | n/a |
 | full-stack smoke (Docker Compose, real containers, real Ollama embeddings) | CI | 21 assertions | 21 | 21 | 0 | 0 | 0 | n/a |
-| **Total** | | **629** | **615** | **615** | **0** | **14** | **0** | |
+| **Total** | | **706** | **691** | **691** | **0** | **15** | **0** | |
 
-Locally the ai-engine suite ran 335 passed / 14 skipped (the Neo4j and admin-database tests skip without those services).
+Locally the ai-engine suite ran 395 passed / 14 skipped with the admin database URL set (the Neo4j and live-model tests skip locally).
+
+## What the v0.11 structured-data tests prove
+- **Unit (50):** CSV (BOM, sniffed delimiter, binary and bad encoding refused, column cap, ragged rows); XLSX (every sheet, formulas never evaluated, wrong content, encrypted OLE workbook, a 210 MB ZIP bomb, XML entities refused); 8 hostile headers become safe unique identifiers; type inference and conversion; the sandbox runs aggregates and refuses 16 escape attempts; hidden columns do not exist (also when double-quoted); a 4-way cartesian join stops at the deadline and a large result at the row cap; hostile cells are returned as data but inert in the answer and schema prompts; SQL extraction from model replies (6); 7 unsafe connection strings; host checks (metadata, private, the platform database by name and by address).
+- **Integration (9), real PostgreSQL as `ragz_app`:** CSV upload → typed table → query → preview, duplicate names; XLSX sheets and bad files; allow-list hides a column and a table, platform tables do not exist; tenants isolated on every route and delete cascades; chat cites `D1` with its SQL, the schema prompt has no hostile tags, a refused query is recorded and not used, `data: off`; hostile cell inert in the answer prompt; question endpoint (SQL, NONE, invalid); agent run with `list_tables`, a refused and a good `query_data`, cited with SQL; **PostgreSQL import from a second real database with a SELECT-only role**: discovery lists only granted tables, only picked columns are copied, the password is never in a response or the ciphertext, sync keeps hidden columns, and `options`, a wrong password, the platform database and a metadata IP are refused without echoing secrets.
+- **Live (CI):** 8 text-to-SQL questions with `qwen3:0.6b` vs plain RAG, plus a planted instruction (table in IMPLEMENTATION_STATUS).
+- **Gateway (3):** authentication; forwarding of every data route with the principal's organization, raw upload bytes and encoded names; input validation before forwarding.
+- **Web:** 6 unit tests (visibility text, summary, cell formatting, password masking, import picks, column toggles) and 3 E2E tests × 2 projects (upload → hide a column → query with SQL + axe; PostgreSQL discover/import without echoing the password; a chat answer citing a query result with its SQL).
+- **Database check 25:** V11 tables under RLS for tenant A; invalid identifier and connection-less PostgreSQL source rejected; tenant B sees nothing and cannot attach rows or tables to A's parents; deleting a source cascades.
 
 ## What the v0.10 multimodal tests prove
 - **Unit (19):** image cleaning (metadata stripped, JPEG → PNG), 6 rejections (decompression bomb and oversized side refused from the header, garbage, truncated, not an image, empty), size floor and format allow-list, animated GIF and downscaling; the sandbox (timeout, a 900 MB allocation killed by a 256 MB cap, missing tool, no secrets in the environment); OCR TSV parsing; real OCR of an image and of a rendered scanned page; table detection and DOCX/PDF table sections; long tables chunked with the header repeated and no row lost; image detection by content (SVG and mismatches refused); DOCX images; image messages for providers; description cleaning.

@@ -1,6 +1,18 @@
 # Performance Report
 
-_Version 0.10.0 · 2026-11-29 · Sandbox: Linux x86_64, 16 vCPU, 7 GB RAM. Loopback, single client, sequential requests; no load testing yet._
+_Version 0.11.0 · 2026-11-29 · Sandbox: Linux x86_64, 16 vCPU, 7 GB RAM. Loopback, single client, sequential requests; no load testing yet._
+
+## v0.11 measurements (structured data)
+| Measurement | Result |
+|---|---|
+| Question → SQL (model call) → sandbox result, `qwen3:0.6b` on a CI CPU runner, 8 questions | p50 **847 ms**, max 1596 ms (run 46320283046); p50 1173 ms, max 1830 ms (run 46319346080) |
+| Sandbox execution alone (load 60 + 8 rows into SQLite and run) | reported per query as `elapsed_ms`: 0 ms in the live log (sub-millisecond) |
+| A 4-way cartesian join over 400 rows | stopped by the deadline (the test uses 0.2 s) |
+| Whole live job (13 tests incl. all benchmarks) | 7 min 10 s (run 46319346080) |
+
+**Answer quality (8 text-to-SQL questions):** SQL correct **6/8** in both runs; chat answers correct 2/8 → **3/8** after labelling query results with their question and adding `column = value` lines for one-row results; plain RAG over the same rows 1/8 and 2/8. The limit is the 0.6B answering model, not the SQL path.
+
+Known cost: each query loads the in-scope allow-listed rows into SQLite (fine within the 100,000-row upload limit; large snapshots would need a cached per-version database, v0.19).
 
 ## v0.10 measurements (multimodal ingestion)
 | Measurement (local sandbox, single thread, medians of 5) | Result |

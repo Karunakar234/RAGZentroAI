@@ -121,6 +121,18 @@ prompts: content="text read by OCR…" │ content="table" │ content="image de
 ```
 See ADR-026.
 
+## Structured data (v0.11)
+```
+upload CSV/XLSX ─▶ parse (stdlib csv │ defusedxml, limits) ─▶ type + safe names ─▶ data_tables / data_rows (RLS)
+PostgreSQL DSN ─▶ validate ─▶ URL guard (pinned address) ─▶ read-only session ─▶ snapshot of picked columns ─┘
+                    connection: AES-GCM(org, source, purpose), never returned
+question ─▶ schema prompt (allowed columns, neutralized samples) ─▶ model writes SQL
+         ─▶ sandbox: fresh in-memory SQLite with ONLY allowed tables/columns in scope
+            authorizer (SELECT, loaded columns, pure functions) · query_only · limits · 3 s · ≤ 200 rows
+         ─▶ source D1 (table + its SQL, kind="query result", rule 8) ─▶ chat answer / agent evidence
+```
+See ADR-027.
+
 ## Data model (V1)
 `organizations` → `users`, `knowledge_bases` → `documents` → `document_chunks` (embedding `vector(768)`, generated `tsvector`, `parent_chunk_id` for parent-child retrieval) and `audit_events`. Every tenant-owned table has `organization_id` and a **forced RLS policy** keyed on the session setting `app.current_org`. When the setting is missing, queries return zero rows (fail closed).
 
@@ -128,6 +140,6 @@ See ADR-026.
 | Milestone | Change |
 |---|---|
 | v0.3 ✅ | Ingestion pipeline (async jobs table + worker in ai-engine), embedding batches, document versioning (see above) |
-| v0.4–v0.10 ✅ | RAG modules (chat, hybrid retrieval, routing, corrective, agent, graph, multimodal), each with its own tests and benchmarks |
+| v0.4–v0.11 ✅ | RAG modules (chat, hybrid retrieval, routing, corrective, agent, graph, multimodal, structured data), each with its own tests and benchmarks |
 | v0.18 | OIDC resource server (JWT), RBAC, per-request `SET app.current_org`, audit trail |
 | v0.19 | OpenTelemetry tracing, Prometheus metrics, Grafana dashboards, Langfuse |

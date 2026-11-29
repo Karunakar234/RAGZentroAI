@@ -1,6 +1,21 @@
 # Security Report
 
-_Version 0.10.0 · 2026-11-29_
+_Version 0.11.0 · 2026-11-29_
+
+## v0.11 review (SQL and structured data)
+| Threat | Control | Evidence |
+|---|---|---|
+| Model-written SQL reading or changing data it should not | Runs only in a fresh in-memory SQLite per query holding the allow-listed data of the knowledge bases in scope; authorizer allows SELECT, reads of loaded columns and a fixed list of pure functions; `query_only`; one statement; no attached databases | unit (16 escapes incl. `sqlite_master`, `pragma_table_info`, `ATTACH`, writes, stacked statements, `load_extension`, recursive CTE) + integration (platform tables do not exist) |
+| Allow-list escape | Hidden columns and disabled tables are never loaded; double-quoted unknown names are errors (DQS off), so `"secret"` cannot silently become a string | unit + integration |
+| Resource exhaustion by a query | 3 s deadline (progress handler), SQLite length/depth/compound limits, ≤ 200 rows and 200,000 characters returned; SQLite runs in a worker thread | unit (cartesian join stopped; row cap) |
+| Cross-tenant data | V11 tables with forced RLS and same-organization triggers (statement-level for bulk row inserts); every route checks the knowledge base under RLS | `checks.sql` 25 + integration (other tenant 404 on every route) |
+| SSRF / pivot through "connect a database" | One network host only (no sockets, service/password files, `options`, `hostaddr`); resolved and checked by the URL guard (metadata and link-local always refused, private only when allowed); connection pinned to the checked address; the platform's own database refused | unit (7 DSNs, host checks) + integration (metadata IP, platform DB) |
+| Writes to the external database | Import only, never model SQL; `default_transaction_read_only=on`, `SET TRANSACTION READ ONLY`, 15 s statement timeout, names as `sql.Identifier`; the UI asks for a SELECT-only role | integration with a real SELECT-only role |
+| Leaking the connection string | AES-256-GCM with organization + source + purpose as associated data; responses carry `user@host:port/db`; driver errors replaced by fixed messages; the web masks the password while typing and clears it after import | integration (no password in responses or ciphertext; wrong password → fixed message) + E2E |
+| Prompt injection through cells, headers or sample values | Identifiers are generated; cells are data in a neutralized source (`kind="query result"`, rule 8); sample values have every tag neutralized; agent results are neutralized observations | unit + integration + live (planted instruction did not take over the answer) |
+| Malicious spreadsheets | Stdlib CSV; XLSX via `defusedxml` (no DTD/entities), ZIP entry/size limits, encrypted workbooks refused, formulas never evaluated | unit (ZIP bomb, entity expansion, encrypted, formula) |
+
+Remaining (tracked): any member of an organization can manage data sources until RBAC (v0.18); snapshots can be stale until re-synced (scheduled sync v0.16).
 
 ## v0.10 review (multimodal ingestion)
 | Threat | Control | Evidence |

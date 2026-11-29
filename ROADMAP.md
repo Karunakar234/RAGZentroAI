@@ -14,8 +14,8 @@ A release is marked done only when its acceptance criteria are verified (see IMP
 | **v0.8** | Agentic RAG | Tool-using retrieval agent with budgets, execution history, loop prevention | **✅ Complete (verified 2026-11-29)** |
 | **v0.9** | GraphRAG | Entity/relation extraction, Neo4j adapter, graph + vector retrieval | **✅ Complete (verified 2026-11-29)** |
 | **v0.10** | Multimodal RAG | Images/tables/OCR, vision models | **✅ Complete (verified 2026-11-29)** |
-| v0.11 | SQL & structured data agents | Read-only SQL agent with allow-listed schemas | **Next** |
-| v0.12 | Connectors & MCP | MCP client/server, web/GitHub/Drive connectors | Planned |
+| **v0.11** | SQL & structured data agents | Read-only SQL agent with allow-listed schemas | **✅ Complete (verified 2026-11-29)** |
+| v0.12 | Connectors & MCP | MCP client/server, web/GitHub/Drive connectors | **Next** |
 | v0.13 | AI memory engine | Short/long-term, episodic, semantic memory with user controls | Planned |
 | v0.14 | Multi-agent orchestration | Supervisor/planner/verifier agents, human approvals, checkpoints | Planned |
 | v0.15 | Complete frontend workspace | All modules navigable, command palette, developer portal, SDKs | Planned |

@@ -6,13 +6,14 @@ RAGZentro AI is an open-source, local-first platform for retrieval-augmented gen
 
 [![CI](https://github.com/Karunakar234/RAGZentroAI/actions/workflows/ci.yml/badge.svg)](https://github.com/Karunakar234/RAGZentroAI/actions/workflows/ci.yml)
 
-> **Status: v0.10.0 — Multimodal RAG (verified).** Ask questions about your documents in the AI Chat, give tasks to the research agent, or explore the knowledge graph:
+> **Status: v0.11.0 — SQL & structured data agents (verified).** Ask questions about your documents and tables in the AI Chat, give tasks to the research agent, or explore the knowledge graph:
+> - Spreadsheets (CSV, XLSX) and read-only PostgreSQL snapshots become tables that chat and agents query with SQL, in a sandbox that only sees the tables and columns you allow; answers cite the query result with its SQL.
 > - Scanned PDFs and images (PNG, JPEG, and pictures inside PDF and DOCX files) are read by OCR; tables become structured rows; a vision model can describe images (labelled as generated, never presented as document text).
 > - With a graph model set, indexing extracts entities and the facts linking them, and graph retrieval follows those facts across documents.
 > - The research agent searches and reads your documents step by step within hard budgets, with every step saved.
 > - Answers cite their passages (and show the image or scan behind them), say so when the documents don't cover a question, and each cited statement is checked against its sources.
 >
-> SQL & structured-data agents arrive in v0.11. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) and [ROADMAP.md](ROADMAP.md).
+> Connectors and MCP tools arrive in v0.12. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) and [ROADMAP.md](ROADMAP.md).
 
 ## Architecture at a glance
 ```
