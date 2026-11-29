@@ -98,7 +98,7 @@ def test_answer_quality_baseline_vs_corrective(tmp_path: Path) -> None:
 
         summary: dict[str, dict[str, Any]] = {}
         for mode, options in MODES.items():
-            counts = {"correct": 0, "wrong": 0, "missed": 0, "declined": 0}
+            counts = {"correct": 0, "wrong": 0, "missed": 0, "declined": 0, "declined_by_gate": 0}
             oos_declined, seconds, unsupported = 0, 0.0, 0
             for item in spec["answerable"]:
                 started = time.perf_counter()
@@ -116,12 +116,16 @@ def test_answer_quality_baseline_vs_corrective(tmp_path: Path) -> None:
                 seconds += time.perf_counter() - started
                 if body.get("status") == "insufficient_evidence":
                     counts["declined"] += 1
-                    verdict = "declined"
+                    gate = (
+                        body.get("model_called") is False
+                    )  # no evidence passed the gate: no answer model call
+                    counts["declined_by_gate"] += gate
+                    verdict = "declined (gate)" if gate else "declined (model)"
                 else:
                     verdict = judge(body.get("answer", ""), item["expect"], item["forbid"])
                     counts[verdict] += 1
                 unsupported += len(((body.get("verification") or {}).get("unsupported")) or [])
-                print(f"  [{mode}] {verdict:8s} {item['q']} -> {body.get('answer', '')[:90]!r}")
+                print(f"  [{mode}] {verdict:16s} {item['q']} -> {body.get('answer', '')[:90]!r}")
             for q in spec["out_of_scope"]:
                 started = time.perf_counter()
                 body = c.post(
@@ -149,7 +153,9 @@ def test_answer_quality_baseline_vs_corrective(tmp_path: Path) -> None:
             print(
                 f"{mode:10s} correct {s['correct']}/{len(spec['answerable'])}"
                 f" | wrong (distractor value) {s['wrong']}"
-                f" | missed {s['missed']} | declined {s['declined']} | out-of-scope declined "
+                f" | missed {s['missed']} | declined {s['declined']}"
+                f" ({s['declined_by_gate']} by the evidence gate)"
+                f" | out-of-scope declined "
                 f"{s['oos_declined']}/{len(spec['out_of_scope'])} | flagged claims {s['unsupported']}"
                 f" | avg {s['avg_s']:.1f} s/turn"
             )

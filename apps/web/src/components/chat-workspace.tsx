@@ -14,8 +14,9 @@ import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { type DocumentRow, getJson, send, STRATEGIES, type Strategy } from "@/lib/knowledge";
 import { describeError, readProblem } from "@/lib/models";
 import {
-  type Citation, citationLabel, type Conversation, type ConversationDetail, describePlan, type QueryPlan, type RoutingMode,
-  segmentAnswer, type Turn, turnsFromMessages,
+  type Citation, citationLabel, type Conversation, type ConversationDetail, type CorrectiveTrace, describeCorrective,
+  describePlan, describeVerification, type QueryPlan, type RoutingMode, segmentAnswer, type Turn, turnsFromMessages,
+  type Verification,
 } from "@/lib/rag";
 import { parseSse } from "@/lib/sse";
 import { cn } from "@/lib/utils";
@@ -33,6 +34,9 @@ export function ChatWorkspace() {
   const [docFilter, setDocFilter] = useState("");
   const [routing, setRouting] = useState<RoutingMode>("auto");
   const [extraKbs, setExtraKbs] = useState<string[]>([]);
+  const [corrective, setCorrective] = useState<"auto" | "off">("auto");
+  const [verifyMode, setVerifyMode] = useState<"lexical" | "model" | "off">("lexical");
+  const [webFallback, setWebFallback] = useState(false);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState("");
@@ -104,6 +108,7 @@ export function ChatWorkspace() {
           message: question, model: activeModel, conversation_id: conversationId,
           ...(strategy ? { strategy } : {}), ...(docFilter ? { filters: { document_ids: [docFilter] } } : {}),
           routing, ...(extraKbs.length ? { knowledge_base_ids: extraKbs } : {}),
+          corrective, verify: verifyMode, ...(webFallback ? { web_fallback: true } : {}),
         }),
         signal: controller.signal,
       });
@@ -116,14 +121,15 @@ export function ChatWorkspace() {
         if (ev.event === "retrieval") {
           setConversationId(String(data.conversation_id));
           update(key, { sources: data.sources as Citation[], standaloneQuery: String(data.standalone_query), status: "streaming",
-            plan: (data.plan as QueryPlan | undefined) ?? null });
+            plan: (data.plan as QueryPlan | undefined) ?? null, corrective: (data.corrective as CorrectiveTrace | undefined) ?? null });
         } else if (ev.event === "start") {
           update(key, { model: String(data.model) });
         } else if (ev.event === "delta") {
           update(key, (t) => ({ answer: t.answer + String(data.content ?? "") }));
         } else if (ev.event === "done") {
           const cited = new Set(((data.citations as Citation[] | undefined) ?? []).map((c) => c.source));
-          update(key, (t) => ({ status: data.status as Turn["status"], sources: t.sources.map((s) => ({ ...s, cited: cited.has(s.source) })) }));
+          update(key, (t) => ({ status: data.status as Turn["status"], sources: t.sources.map((s) => ({ ...s, cited: cited.has(s.source) })),
+            verification: (data.verification as Verification | null | undefined) ?? null, usedWeb: Boolean(data.used_web) }));
         } else if (ev.event === "error") {
           update(key, { status: "error", error: describeError(String(data.code ?? "provider_error")) });
         }
@@ -191,6 +197,23 @@ export function ChatWorkspace() {
               ))}
             </fieldset>
           )}
+          <label className="mt-2 block">Answer checks
+            <select className={cn(fieldClass, "mt-1")} value={corrective} disabled={busy} onChange={(e) => setCorrective(e.target.value as "auto" | "off")}>
+              <option value="auto">Corrective (grade passages, retry when evidence is missing)</option>
+              <option value="off">Off (use what the first search finds)</option>
+            </select>
+          </label>
+          <label className="mt-2 block">Verify answers
+            <select className={cn(fieldClass, "mt-1")} value={verifyMode} disabled={busy} onChange={(e) => setVerifyMode(e.target.value as "lexical" | "model" | "off")}>
+              <option value="lexical">Check wording against sources</option>
+              <option value="model">Also ask the model about unclear statements</option>
+              <option value="off">Off</option>
+            </select>
+          </label>
+          <label className="mt-2 flex items-center gap-2">
+            <input type="checkbox" checked={webFallback} disabled={busy} onChange={(e) => setWebFallback(e.target.checked)} />
+            Search the web when documents have no answer
+          </label>
           <label className="mt-2 block">Only in document
             <select className={cn(fieldClass, "mt-1")} value={docFilter} disabled={busy} onChange={(e) => setDocFilter(e.target.value)}>
               <option value="">All documents</option>
@@ -308,6 +331,20 @@ function TurnAnswer({ turn, kbId, selected, onSelect }: {
       {turn.standaloneQuery && turn.standaloneQuery !== turn.question && (
         <p className="mt-2 text-[11px] text-muted">Searched for: “{turn.standaloneQuery}”</p>
       )}
+      {turn.usedWeb && (
+        <p className="mt-2 rounded-lg bg-warn/10 px-2 py-1 text-[11px] text-warn">This answer uses web search results, not your documents.</p>
+      )}
+      {describeVerification(turn.verification) && (
+        <div className={cn("mt-2 text-[11px]", turn.verification?.unsupported.length ? "text-warn" : "text-muted")}>
+          <p>{describeVerification(turn.verification)}</p>
+          {turn.verification?.unsupported.length ? (
+            <ul className="mt-1 list-disc pl-5" aria-label="Unsupported statements">
+              {turn.verification.unsupported.map((c, i) => <li key={i}>{c.sentence} <span className="text-muted">({c.verdict})</span></li>)}
+            </ul>
+          ) : null}
+        </div>
+      )}
+      {describeCorrective(turn.corrective) && <p className="mt-2 text-[11px] text-muted">Checks: {describeCorrective(turn.corrective)}</p>}
       {turn.plan && turn.plan.intent !== "chitchat" && turn.plan.source !== "off" && (
         <details className="mt-2 text-[11px] text-muted">
           <summary className="cursor-pointer">Plan: {describePlan(turn.plan)}</summary>
@@ -333,9 +370,16 @@ function SourceCard({ source, kbId }: { source: Citation; kbId: string }) {
         <span className="ml-auto">{source.score.toFixed(2)}</span>
       </p>
       <p className="line-clamp-5 whitespace-pre-wrap">{source.excerpt}</p>
-      <Link className="mt-1 inline-block text-accent underline" href={`/knowledge/${kbId}?doc=${source.document_id}`}>
-        Open in Document Explorer
-      </Link>
+      {source.grade && <p className="mt-1 text-[11px] text-muted">{source.grade}</p>}
+      {source.kind === "web" && source.url ? (
+        <a className="mt-1 inline-block break-all text-accent underline" href={source.url} target="_blank" rel="noopener noreferrer nofollow">
+          {source.url}
+        </a>
+      ) : (
+        <Link className="mt-1 inline-block text-accent underline" href={`/knowledge/${source.knowledge_base_id ?? kbId}?doc=${source.document_id}`}>
+          Open in Document Explorer
+        </Link>
+      )}
     </div>
   );
 }

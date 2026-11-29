@@ -53,7 +53,8 @@ test("grounded answer streams with clickable citations and the request carries t
   await page.getByLabel("Question", { exact: true }).fill("What is the refund window?");
   await page.getByRole("button", { name: "Send question" }).click();
   await expect(page.getByRole("list", { name: "Conversation" })).toContainText("Refunds must be requested within thirty days");
-  expect(sent).toEqual({ message: "What is the refund window?", model: "ollama/qwen3:8b", conversation_id: null, routing: "auto" });
+  expect(sent).toEqual({ message: "What is the refund window?", model: "ollama/qwen3:8b", conversation_id: null, routing: "auto",
+    corrective: "auto", verify: "lexical" });
   const cite = page.getByRole("button", { name: /Source S1: policies\.md · Store policies › Refunds/ });
   await cite.click();
   await expect(page.getByText("Refund requests must be submitted within thirty days of purchase.").first()).toBeVisible();
@@ -172,6 +173,40 @@ test("routing plan is shown and extra knowledge bases and routing mode are sent"
   await expect(page.getByRole("list", { name: "Searches run" })).toContainText("parental leave?");
   await expect(page.getByRole("button", { name: /Source S1: HR handbook \/ leave\.md/ })).toBeVisible();
   expect(sent).toMatchObject({ routing: "expand", knowledge_base_ids: [HR.id] });
+  const results = await new AxeBuilder({ page }).analyze();
+  expect(results.violations).toEqual([]);
+});
+
+test("corrective checks, verification flags and web answers are shown", async ({ page }) => {
+  await mockApi(page);
+  let sent: Record<string, unknown> | null = null;
+  await page.route(`**/api/knowledge-bases/${KB_ID}/chat`, (r) => {
+    sent = r.request().postDataJSON() as Record<string, unknown>;
+    return r.fulfill({ headers: { "Content-Type": "text/event-stream" }, body: sse([
+      ["retrieval", { conversation_id: CONV_ID, user_message_id: "u1", standalone_query: "q", sources: [
+        { ...SOURCE, source: "W1", kind: "web", url: "https://en.wikipedia.org/wiki/Mona_Lisa", title: "Mona Lisa - Wikipedia",
+          grade: "web result (not from your documents)", excerpt: "Painted by Leonardo da Vinci." }],
+        corrective: { mode: "auto", attempts: [{ attempt: 1, queries: ["mona lisa painter"], found: 0 }], uncovered: [],
+          dropped: [{ title: "policies.md", chunk_index: 0, reason: "judged irrelevant by the model" }], web: { used: true, results: 1 }, model_calls: 2 } }],
+      ["delta", { content: "Leonardo da Vinci painted it [W1]. He also invented the telephone." }],
+      ["done", { status: "complete", citations: [], message_id: "m1", model_called: true, used_web: true,
+        verification: { method: "lexical", checked: 1, supported: 1, claims: [],
+          unsupported: [{ sentence: "He also invented the telephone.", sources: [], support: null, verdict: "uncited", by: "lexical" }] } }],
+    ]) });
+  });
+  await page.goto("/chat");
+  await page.getByText("Retrieval", { exact: true }).click();
+  await page.getByLabel("Search the web when documents have no answer").check();
+  await page.getByLabel("Verify answers").selectOption("model");
+  await page.getByLabel("Question", { exact: true }).fill("Who painted the Mona Lisa?");
+  await page.getByRole("button", { name: "Send question" }).click();
+  await expect(page.getByText("This answer uses web search results, not your documents.")).toBeVisible();
+  await expect(page.getByText("1 statement not clearly supported by the cited sources")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Unsupported statements" })).toContainText("He also invented the telephone.");
+  await expect(page.getByText(/Checks: 1 irrelevant passage dropped · retry 1 found nothing · 1 web result used/)).toBeVisible();
+  await page.getByRole("button", { name: /Source W1/ }).click();
+  await expect(page.getByRole("link", { name: "https://en.wikipedia.org/wiki/Mona_Lisa" }).first()).toHaveAttribute("rel", /noopener/);
+  expect(sent).toMatchObject({ web_fallback: true, verify: "model", corrective: "auto" });
   const results = await new AxeBuilder({ page }).analyze();
   expect(results.violations).toEqual([]);
 });

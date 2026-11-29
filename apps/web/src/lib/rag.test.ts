@@ -54,3 +54,24 @@ describe("describePlan", () => {
     expect(citationLabel({ title: "a.md", page: null, headings: [], knowledge_base_name: "HR" })).toBe("HR / a.md");
   });
 });
+
+describe("corrective summaries", () => {
+  it("describes grading, retries, coverage and web use", async () => {
+    const { describeCorrective } = await import("@/lib/rag");
+    expect(describeCorrective({ mode: "auto", attempts: [], dropped: [], uncovered: [], web: null, model_calls: 0 })).toBeNull();
+    expect(describeCorrective({ mode: "auto", attempts: [{ attempt: 1, queries: ["q"], found: 2 }], uncovered: ["parking"],
+      dropped: [{ title: "a", chunk_index: 0, reason: "r" }], web: { used: true, results: 1 }, model_calls: 2 }))
+      .toBe("1 irrelevant passage dropped · retry 1 found 2 passages · not covered: parking · 1 web result used");
+  });
+  it("describes verification", async () => {
+    const { describeVerification } = await import("@/lib/rag");
+    expect(describeVerification({ method: "lexical", checked: 2, supported: 2, unsupported: [], claims: [] })).toBe("All 2 cited statements matched their sources");
+    expect(describeVerification({ method: "lexical", checked: 2, supported: 1, claims: [],
+      unsupported: [{ sentence: "x", sources: ["S1"], support: 0.1, verdict: "unsupported", by: "lexical" }] }))
+      .toBe("1 statement not clearly supported by the cited sources");
+  });
+  it("segments web citations", async () => {
+    const { segmentAnswer } = await import("@/lib/rag");
+    expect(segmentAnswer("Leonardo [W1].")).toEqual([{ kind: "text", text: "Leonardo " }, { kind: "cite", id: "W1" }, { kind: "text", text: "." }]);
+  });
+});

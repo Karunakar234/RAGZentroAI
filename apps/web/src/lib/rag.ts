@@ -14,6 +14,54 @@ export interface Citation {
   cited: boolean;
   knowledge_base_id?: string | null;
   knowledge_base_name?: string | null;
+  kind?: "document" | "web";
+  url?: string | null;
+  grade?: string | null;
+}
+
+export interface CorrectiveTrace {
+  mode: "off" | "auto";
+  attempts: { attempt: number; queries: string[]; found: number; note?: string }[];
+  dropped: { title: string; chunk_index: number; reason: string }[];
+  uncovered: string[];
+  web: { used: boolean; results?: number; error?: string } | null;
+  model_calls: number;
+  ms?: number;
+}
+
+export interface Claim {
+  sentence: string;
+  sources: string[];
+  support: number | null;
+  verdict: "supported" | "unsupported" | "uncited" | "too short to check";
+  by: "lexical" | "model";
+}
+
+export interface Verification {
+  method: "lexical" | "model";
+  checked: number;
+  supported: number;
+  unsupported: Claim[];
+  claims: Claim[];
+}
+
+/** Short human summary of the corrective steps, or null when nothing notable happened. */
+export function describeCorrective(t: CorrectiveTrace | null | undefined): string | null {
+  if (!t || t.mode === "off") return null;
+  const parts: string[] = [];
+  if (t.dropped.length) parts.push(`${t.dropped.length} irrelevant passage${t.dropped.length === 1 ? "" : "s"} dropped`);
+  for (const a of t.attempts) parts.push(a.found ? `retry ${a.attempt} found ${a.found} passage${a.found === 1 ? "" : "s"}` : `retry ${a.attempt} found nothing`);
+  if (t.uncovered.length) parts.push(`not covered: ${t.uncovered.join("; ")}`);
+  if (t.web?.used) parts.push(`${t.web.results} web result${t.web.results === 1 ? "" : "s"} used`);
+  return parts.length ? parts.join(" · ") : null;
+}
+
+export function describeVerification(v: Verification | null | undefined): string | null {
+  if (!v || v.checked + v.unsupported.length === 0) return null;
+  const flagged = v.unsupported.length;
+  return flagged
+    ? `${flagged} statement${flagged === 1 ? "" : "s"} not clearly supported by the cited sources`
+    : `All ${v.checked} cited statement${v.checked === 1 ? "" : "s"} matched their sources`;
 }
 
 export type RoutingMode = "off" | "auto" | "expand";
@@ -55,7 +103,7 @@ export interface StoredMessage {
   status: AnswerStatus;
   model: string | null;
   error_code: string | null;
-  plan?: QueryPlan | null;
+  plan?: (QueryPlan & { corrective?: CorrectiveTrace | null; verification?: Verification | null }) | null;
   created_at: string;
 }
 
@@ -84,6 +132,9 @@ export interface Turn {
   model: string | null;
   error: string | null;
   plan?: QueryPlan | null;
+  corrective?: CorrectiveTrace | null;
+  verification?: Verification | null;
+  usedWeb?: boolean;
 }
 
 export type Segment = { kind: "text"; text: string } | { kind: "cite"; id: string };
@@ -91,7 +142,7 @@ export type Segment = { kind: "text"; text: string } | { kind: "cite"; id: strin
 /** Split an answer into text and citation markers ([S1], [S1, S2], [S1][S2]) for rendering. */
 export function segmentAnswer(answer: string): Segment[] {
   const out: Segment[] = [];
-  const re = /\[\s*(S\d+(?:\s*[,;]\s*S\d+)*)\s*\]/gi;
+  const re = /\[\s*([SW]\d+(?:\s*[,;]\s*[SW]\d+)*)\s*\]/gi;
   let last = 0;
   for (const m of answer.matchAll(re)) {
     if (m.index > last) out.push({ kind: "text", text: answer.slice(last, m.index) });
@@ -112,7 +163,8 @@ export function turnsFromMessages(messages: StoredMessage[]): Turn[] {
       const t = turns[turns.length - 1];
       Object.assign(t, {
         answer: m.content, status: m.status, sources: m.citations, standaloneQuery: m.standalone_query, model: m.model,
-        plan: m.plan ?? null,
+        plan: m.plan ?? null, corrective: m.plan?.corrective ?? null, verification: m.plan?.verification ?? null,
+        usedWeb: m.citations.some((c) => c.kind === "web"),
         error: m.status === "error" ? "The answer could not be completed." : null,
       });
     }
