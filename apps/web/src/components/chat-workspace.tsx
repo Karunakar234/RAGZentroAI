@@ -1,0 +1,280 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { BookOpenCheck, CircleStop, FileText, MessageSquarePlus, SendHorizontal, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
+
+import { fetchKnowledgeBases, fieldClass } from "@/components/knowledge-bases";
+import { fetchModels } from "@/components/playground";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardDescription, CardTitle } from "@/components/ui/card";
+import { getJson, send } from "@/lib/knowledge";
+import { describeError, readProblem } from "@/lib/models";
+import {
+  type Citation, citationLabel, type Conversation, type ConversationDetail, segmentAnswer, type Turn, turnsFromMessages,
+} from "@/lib/rag";
+import { parseSse } from "@/lib/sse";
+import { cn } from "@/lib/utils";
+
+export function ChatWorkspace() {
+  const params = useSearchParams();
+  const qc = useQueryClient();
+  const kbs = useQuery({ queryKey: ["knowledge-bases"], queryFn: fetchKnowledgeBases });
+  const models = useQuery({ queryKey: ["models"], queryFn: fetchModels, staleTime: 30_000 });
+  const chatModels = (models.data?.data ?? []).filter((m) => m.capabilities.chat);
+
+  const [kbId, setKbId] = useState<string>(params.get("kb") ?? "");
+  const [model, setModel] = useState("");
+  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [selected, setSelected] = useState<{ turn: string; source: string } | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const endRef = useRef<HTMLDivElement | null>(null);
+
+  const activeKb = kbId || kbs.data?.[0]?.id || "";
+  const activeModel = model || chatModels[0]?.id || "";
+  const kb = kbs.data?.find((k) => k.id === activeKb);
+
+  const conversations = useQuery({
+    queryKey: ["conversations", activeKb],
+    queryFn: () => getJson<{ data: Conversation[] }>(`/api/conversations?knowledge_base_id=${activeKb}`).then((r) => r.data),
+    enabled: Boolean(activeKb),
+  });
+
+  useEffect(() => { endRef.current?.scrollIntoView?.({ block: "end" }); }, [turns]);
+
+  async function openConversation(id: string) {
+    abortRef.current?.abort();
+    const detail = await getJson<ConversationDetail>(`/api/conversations/${id}`);
+    setConversationId(id);
+    setTurns(turnsFromMessages(detail.messages));
+    setSelected(null);
+  }
+
+  function newChat() {
+    abortRef.current?.abort();
+    setConversationId(null);
+    setTurns([]);
+    setSelected(null);
+  }
+
+  const removeConversation = useMutation({
+    mutationFn: (id: string) => send(`/api/conversations/${id}`, "DELETE"),
+    onSuccess: async (_r, id) => {
+      if (id === conversationId) newChat();
+      await qc.invalidateQueries({ queryKey: ["conversations", activeKb] });
+    },
+  });
+
+  function update(key: string, patch: Partial<Turn> | ((t: Turn) => Partial<Turn>)) {
+    setTurns((ts) => ts.map((t) => (t.key === key ? { ...t, ...(typeof patch === "function" ? patch(t) : patch) } : t)));
+  }
+
+  async function ask(e?: FormEvent) {
+    e?.preventDefault();
+    const question = input.trim();
+    if (!question || busy || !activeKb || !activeModel) return;
+    const key = crypto.randomUUID();
+    setTurns((ts) => [...ts, { key, question, answer: "", status: "retrieving", sources: [], standaloneQuery: null, model: null, error: null }]);
+    setInput("");
+    setBusy(true);
+    const controller = new AbortController();
+    abortRef.current = controller;
+    try {
+      const res = await fetch(`/api/knowledge-bases/${activeKb}/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: question, model: activeModel, conversation_id: conversationId }),
+        signal: controller.signal,
+      });
+      if (!res.ok || !res.body) {
+        update(key, { status: "error", error: await readProblem(res) });
+        return;
+      }
+      for await (const ev of parseSse(res.body)) {
+        const data = JSON.parse(ev.data) as Record<string, unknown>;
+        if (ev.event === "retrieval") {
+          setConversationId(String(data.conversation_id));
+          update(key, { sources: data.sources as Citation[], standaloneQuery: String(data.standalone_query), status: "streaming" });
+        } else if (ev.event === "start") {
+          update(key, { model: String(data.model) });
+        } else if (ev.event === "delta") {
+          update(key, (t) => ({ answer: t.answer + String(data.content ?? "") }));
+        } else if (ev.event === "done") {
+          const cited = new Set(((data.citations as Citation[] | undefined) ?? []).map((c) => c.source));
+          update(key, (t) => ({ status: data.status as Turn["status"], sources: t.sources.map((s) => ({ ...s, cited: cited.has(s.source) })) }));
+        } else if (ev.event === "error") {
+          update(key, { status: "error", error: describeError(String(data.code ?? "provider_error")) });
+        }
+      }
+    } catch (err) {
+      const aborted = err instanceof DOMException && err.name === "AbortError";
+      update(key, (t) => ({ status: aborted ? "cancelled" : "error", error: aborted ? null : "The connection was interrupted." , answer: t.answer }));
+    } finally {
+      setBusy(false);
+      abortRef.current = null;
+      await qc.invalidateQueries({ queryKey: ["conversations", activeKb] });
+    }
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      void ask();
+    }
+  }
+
+  const noKbs = kbs.isSuccess && kbs.data.length === 0;
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-[16rem_1fr]">
+      <Card className="h-fit space-y-3">
+        <label className="block text-xs font-medium text-muted">
+          Knowledge base
+          <select className={cn(fieldClass, "mt-1")} value={activeKb} disabled={busy}
+            onChange={(e) => { setKbId(e.target.value); newChat(); }}>
+            {(kbs.data ?? []).map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
+          </select>
+        </label>
+        <label className="block text-xs font-medium text-muted">
+          Model
+          <select className={cn(fieldClass, "mt-1")} value={activeModel} disabled={busy} onChange={(e) => setModel(e.target.value)}>
+            {chatModels.length === 0 && <option value="">{models.isPending ? "Loading models…" : "No chat models"}</option>}
+            {chatModels.map((m) => <option key={m.id} value={m.id}>{m.id}</option>)}
+          </select>
+        </label>
+        <Button variant="outline" size="sm" className="w-full" onClick={newChat} disabled={busy}>
+          <MessageSquarePlus aria-hidden="true" className="h-4 w-4" /> New chat
+        </Button>
+        <nav aria-label="Conversations">
+          <ul className="space-y-1">
+            {(conversations.data ?? []).map((c) => (
+              <li key={c.id} className="group flex items-center gap-1">
+                <button type="button" onClick={() => void openConversation(c.id)} disabled={busy}
+                  aria-current={c.id === conversationId ? "true" : undefined}
+                  className={cn("min-w-0 flex-1 truncate rounded-lg px-2 py-1.5 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50",
+                    c.id === conversationId ? "bg-glass-strong text-fg" : "text-muted hover:bg-glass-strong hover:text-fg")}>
+                  {c.title}
+                </button>
+                <Button variant="ghost" size="icon" className="h-7 w-7 shrink-0" aria-label={`Delete conversation ${c.title}`}
+                  disabled={removeConversation.isPending}
+                  onClick={() => { if (window.confirm(`Delete "${c.title}"?`)) removeConversation.mutate(c.id); }}>
+                  <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      </Card>
+
+      <div className="flex min-h-[60vh] flex-col gap-4">
+        {kbs.isError && <p role="alert" className="text-sm text-bad">{kbs.error.message}</p>}
+        {noKbs && (
+          <Card>
+            <CardTitle>No knowledge base yet</CardTitle>
+            <CardDescription>Create a knowledge base and upload documents first. <Link className="text-accent underline" href="/knowledge">Go to Knowledge Bases</Link></CardDescription>
+          </Card>
+        )}
+        {turns.length === 0 && !noKbs && (
+          <Card>
+            <CardTitle>Ask {kb ? `“${kb.name}”` : "your documents"}</CardTitle>
+            <CardDescription>Answers use only the documents in this knowledge base and cite them like [S1]. If the documents don&apos;t cover a question, you&apos;ll be told instead of getting a guess.</CardDescription>
+          </Card>
+        )}
+
+        <ol className="flex-1 space-y-5" aria-label="Conversation" aria-live="polite">
+          {turns.map((t) => (
+            <li key={t.key} className="space-y-2">
+              <p className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap rounded-2xl bg-accent/15 px-4 py-2 text-sm">{t.question}</p>
+              <TurnAnswer turn={t} kbId={activeKb} selected={selected?.turn === t.key ? selected.source : null}
+                onSelect={(source) => setSelected(source ? { turn: t.key, source } : null)} />
+            </li>
+          ))}
+        </ol>
+        <div ref={endRef} />
+
+        <form onSubmit={ask} className="glass sticky bottom-4 flex items-end gap-2 rounded-2xl p-2" aria-label="Ask a question">
+          <textarea aria-label="Question" rows={2} maxLength={8000} value={input} onChange={(e) => setInput(e.target.value)}
+            onKeyDown={onKeyDown} placeholder={activeKb ? "Ask a question about your documents…" : "Create a knowledge base first"}
+            className={cn(fieldClass, "min-h-[2.75rem] resize-none border-0 bg-transparent")} disabled={!activeKb || noKbs} />
+          {busy ? (
+            <Button variant="outline" size="icon" aria-label="Stop generating" onClick={() => abortRef.current?.abort()}>
+              <CircleStop aria-hidden="true" className="h-4 w-4" />
+            </Button>
+          ) : (
+            <Button type="submit" size="icon" aria-label="Send question" disabled={!input.trim() || !activeKb || !activeModel}>
+              <SendHorizontal aria-hidden="true" className="h-4 w-4" />
+            </Button>
+          )}
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function TurnAnswer({ turn, kbId, selected, onSelect }: {
+  turn: Turn; kbId: string; selected: string | null; onSelect: (source: string | null) => void;
+}) {
+  const byId = new Map(turn.sources.map((s) => [s.source, s]));
+  const ordered = [...turn.sources].sort((a, b) => Number(b.cited) - Number(a.cited));
+  const open = selected ? byId.get(selected) : undefined;
+  const insufficient = turn.status === "insufficient_evidence";
+
+  return (
+    <div className={cn("glass max-w-[95%] rounded-2xl px-4 py-3 text-sm", insufficient && "border-warn/40")}>
+      {turn.status === "retrieving" && <p className="text-muted">Searching the knowledge base…</p>}
+      {insufficient && <p className="mb-1 flex items-center gap-1 text-xs font-medium text-warn"><BookOpenCheck aria-hidden="true" className="h-3.5 w-3.5" /> Not enough evidence</p>}
+      <p className="whitespace-pre-wrap break-words leading-relaxed">
+        {segmentAnswer(turn.answer).map((seg, i) => seg.kind === "text" ? <span key={i}>{seg.text}</span> : byId.has(seg.id) ? (
+          <button key={i} type="button" onClick={() => onSelect(selected === seg.id ? null : seg.id)}
+            aria-label={`Source ${seg.id}: ${citationLabel(byId.get(seg.id)!)}`} aria-expanded={selected === seg.id}
+            className="mx-0.5 rounded-md bg-accent/15 px-1 align-baseline text-xs font-semibold text-accent hover:bg-accent/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50">
+            {seg.id}
+          </button>
+        ) : <span key={i} className="text-xs text-muted">[{seg.id}]</span>)}
+        {turn.status === "streaming" && <span aria-hidden="true" className="ml-0.5 animate-pulse">▍</span>}
+      </p>
+      {turn.error && <p role="alert" className="mt-2 text-xs text-bad">{turn.error}</p>}
+      {turn.status === "cancelled" && turn.answer === "" && !turn.error && <p className="text-xs text-muted">Stopped.</p>}
+
+      {open && <SourceCard source={open} kbId={kbId} />}
+
+      {ordered.length > 0 && !insufficient && (
+        <details className="mt-3 text-xs" open={false}>
+          <summary className="cursor-pointer text-muted">
+            {ordered.filter((s) => s.cited).length || "No"} cited · {ordered.length} retrieved source{ordered.length === 1 ? "" : "s"}
+            {turn.model && <> · {turn.model}</>}
+          </summary>
+          <ul className="mt-2 space-y-2">
+            {ordered.map((s) => <li key={s.source}><SourceCard source={s} kbId={kbId} /></li>)}
+          </ul>
+        </details>
+      )}
+      {turn.standaloneQuery && turn.standaloneQuery !== turn.question && (
+        <p className="mt-2 text-[11px] text-muted">Searched for: “{turn.standaloneQuery}”</p>
+      )}
+    </div>
+  );
+}
+
+function SourceCard({ source, kbId }: { source: Citation; kbId: string }) {
+  return (
+    <div className="mt-2 rounded-xl border border-glass-border p-2 text-xs">
+      <p className="mb-1 flex flex-wrap items-center gap-1 text-muted">
+        <Badge tone={source.cited ? "accent" : "neutral"}>{source.source}</Badge>
+        <FileText aria-hidden="true" className="h-3 w-3" />
+        <span className="truncate">{citationLabel(source)}</span>
+        <span className="ml-auto">{source.score.toFixed(2)}</span>
+      </p>
+      <p className="line-clamp-5 whitespace-pre-wrap">{source.excerpt}</p>
+      <Link className="mt-1 inline-block text-accent underline" href={`/knowledge/${kbId}?doc=${source.document_id}`}>
+        Open in Document Explorer
+      </Link>
+    </div>
+  );
+}

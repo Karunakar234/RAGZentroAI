@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, FileText, RefreshCw, Search, Trash2, Upload } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { type ChangeEvent, type DragEvent, type FormEvent, use, useState } from "react";
 
 import { fieldClass } from "@/components/knowledge-bases";
@@ -42,7 +42,7 @@ export function DocumentExplorer({ params }: { params: Promise<{ id: string }> }
     refetchInterval: (q) => ((q.state.data ?? []).some(isInFlight) ? 1500 : false),
   });
   const [uploads, setUploads] = useState<UploadState[]>([]);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(useSearchParams().get("doc"));  // ?doc= from a citation link
   const [dragging, setDragging] = useState(false);
 
   const refresh = () => Promise.all([
@@ -92,6 +92,7 @@ export function DocumentExplorer({ params }: { params: Promise<{ id: string }> }
         <div className="min-w-0 flex-1">
           <BackLink />
           <h1 className="mt-2 text-2xl font-semibold tracking-tight">{kb.data?.name ?? "Knowledge base"}</h1>
+          <Link href={`/chat?kb=${id}`} className="text-xs text-accent underline">Chat with this knowledge base</Link>
           {kb.data && (
             <p className="mt-1 flex flex-wrap gap-1 text-xs">
               <Badge tone="accent">{kb.data.embedding_model} · {kb.data.embedding_dimensions}d</Badge>

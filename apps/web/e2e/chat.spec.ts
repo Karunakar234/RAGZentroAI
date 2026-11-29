@@ -1,0 +1,125 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, type Page, test } from "@playwright/test";
+
+const KB_ID = "5b2f7c1e-8a6b-4c3d-9e0f-1a2b3c4d5e6f";
+const CONV_ID = "7c2f7c1e-8a6b-4c3d-9e0f-1a2b3c4d5e6f";
+const DOC_ID = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+
+const KB = {
+  id: KB_ID, name: "Store policies", description: null, embedding_model: "ollama/all-minilm", embedding_dimensions: 384,
+  chunk_size: 1000, chunk_overlap: 150, document_count: 1, chunk_count: 2, created_at: "2026-11-28T00:00:00Z", updated_at: "2026-11-28T00:00:00Z",
+};
+const MODELS = {
+  data: [{ id: "ollama/qwen3:8b", provider: "ollama", name: "qwen3:8b", local: true, context_length: 40960,
+    capabilities: { chat: true, streaming: true, embeddings: false, tools: true, vision: false, thinking: false } }],
+  providers: [{ name: "ollama", status: "up", error: null, model_count: 1 }],
+};
+const SOURCE = {
+  source: "S1", chunk_id: "c1", document_id: DOC_ID, document_version: 1, title: "policies.md", chunk_index: 0, page: null,
+  headings: ["Store policies", "Refunds"], excerpt: "Refund requests must be submitted within thirty days of purchase.", score: 0.71, cited: false,
+};
+
+function sse(events: [string, unknown][]): string {
+  return events.map(([e, d]) => `event: ${e}\ndata: ${JSON.stringify(d)}\n\n`).join("");
+}
+
+async function mockApi(page: Page, conversations: unknown[] = []) {
+  await page.route("**/api/health", (r) => r.fulfill({ json: { status: "up", version: "0.4.0", checkedAt: new Date().toISOString(), components: [] } }));
+  await page.route("**/api/models", (r) => r.fulfill({ json: MODELS }));
+  await page.route("**/api/knowledge-bases", (r) => r.fulfill({ json: { data: [KB] } }));
+  await page.route("**/api/conversations?**", (r) => r.fulfill({ json: { data: conversations } }));
+}
+
+test("grounded answer streams with clickable citations and the request carries the chosen model", async ({ page }) => {
+  await mockApi(page);
+  let sent: Record<string, unknown> | null = null;
+  await page.route(`**/api/knowledge-bases/${KB_ID}/chat`, (r) => {
+    sent = r.request().postDataJSON() as Record<string, unknown>;
+    return r.fulfill({
+      headers: { "Content-Type": "text/event-stream" },
+      body: sse([
+        ["retrieval", { conversation_id: CONV_ID, user_message_id: "u1", standalone_query: "refund window?", sources: [SOURCE] }],
+        ["start", { model: "ollama/qwen3:8b", provider: "ollama", attempts: [] }],
+        ["delta", { content: "Refunds must be requested " }],
+        ["delta", { content: "within thirty days [S1]." }],
+        ["done", { status: "complete", citations: [{ ...SOURCE, cited: true }], message_id: "m1", model_called: true }],
+      ]),
+    });
+  });
+  await page.goto("/chat");
+  await expect(page.getByLabel("Knowledge base")).toHaveValue(KB_ID);
+  await page.getByLabel("Question", { exact: true }).fill("What is the refund window?");
+  await page.getByRole("button", { name: "Send question" }).click();
+  await expect(page.getByRole("list", { name: "Conversation" })).toContainText("Refunds must be requested within thirty days");
+  expect(sent).toEqual({ message: "What is the refund window?", model: "ollama/qwen3:8b", conversation_id: null });
+  const cite = page.getByRole("button", { name: /Source S1: policies\.md · Store policies › Refunds/ });
+  await cite.click();
+  await expect(page.getByText("Refund requests must be submitted within thirty days of purchase.").first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open in Document Explorer" }).first())
+    .toHaveAttribute("href", `/knowledge/${KB_ID}?doc=${DOC_ID}`);
+  await expect(page.getByText("1 cited · 1 retrieved source")).toBeVisible();
+  const results = await new AxeBuilder({ page }).analyze();
+  expect(results.violations).toEqual([]);
+});
+
+test("insufficient evidence is shown as such, not as an answer with sources", async ({ page }) => {
+  await mockApi(page);
+  await page.route(`**/api/knowledge-bases/${KB_ID}/chat`, (r) => r.fulfill({
+    headers: { "Content-Type": "text/event-stream" },
+    body: sse([
+      ["retrieval", { conversation_id: CONV_ID, user_message_id: "u1", standalone_query: "mona lisa", sources: [] }],
+      ["delta", { content: "I couldn't find enough information in this knowledge base to answer that." }],
+      ["done", { status: "insufficient_evidence", citations: [], message_id: "m1", model_called: false }],
+    ]),
+  }));
+  await page.goto("/chat");
+  await page.getByLabel("Question", { exact: true }).fill("Who painted the Mona Lisa?");
+  await page.getByLabel("Question", { exact: true }).press("Enter");
+  await expect(page.getByText("Not enough evidence")).toBeVisible();
+  await expect(page.getByText(/retrieved source/)).toHaveCount(0);
+});
+
+test("a follow-up sends the conversation id and stored conversations can be reopened", async ({ page }) => {
+  await mockApi(page, [{ id: CONV_ID, knowledge_base_id: KB_ID, title: "Refund window", model: "ollama/qwen3:8b", message_count: 2,
+    created_at: "2026-11-28T00:00:00Z", updated_at: "2026-11-28T00:00:00Z" }]);
+  await page.route(`**/api/conversations/${CONV_ID}`, (r) => r.fulfill({ json: {
+    id: CONV_ID, knowledge_base_id: KB_ID, title: "Refund window", model: "ollama/qwen3:8b", message_count: 2,
+    created_at: "2026-11-28T00:00:00Z", updated_at: "2026-11-28T00:00:00Z",
+    messages: [
+      { id: "1", role: "user", content: "What is the refund window?", standalone_query: null, citations: [], status: "complete", model: null, error_code: null, created_at: "2026-11-28T00:00:00Z" },
+      { id: "2", role: "assistant", content: "Thirty days [S1].", standalone_query: "What is the refund window?", citations: [{ ...SOURCE, cited: true }], status: "complete", model: "ollama/qwen3:8b", error_code: null, created_at: "2026-11-28T00:00:01Z" },
+    ] } }));
+  let sent: Record<string, unknown> | null = null;
+  await page.route(`**/api/knowledge-bases/${KB_ID}/chat`, (r) => {
+    sent = r.request().postDataJSON() as Record<string, unknown>;
+    return r.fulfill({ headers: { "Content-Type": "text/event-stream" }, body: sse([
+      ["retrieval", { conversation_id: CONV_ID, user_message_id: "u2", standalone_query: "Do refunds go back to the original card?", sources: [SOURCE] }],
+      ["delta", { content: "Yes [S1]." }],
+      ["done", { status: "complete", citations: [{ ...SOURCE, cited: true }], message_id: "m2", model_called: true }],
+    ]) });
+  });
+  await page.goto("/chat");
+  await page.getByRole("button", { name: "Refund window", exact: true }).click();
+  await expect(page.getByRole("list", { name: "Conversation" })).toContainText("Thirty days");
+  await page.getByLabel("Question", { exact: true }).fill("and to which card?");
+  await page.getByRole("button", { name: "Send question" }).click();
+  await expect(page.getByText("Searched for: “Do refunds go back to the original card?”")).toBeVisible();
+  expect(sent).toMatchObject({ message: "and to which card?", conversation_id: CONV_ID });
+});
+
+test("model errors are reported in the turn", async ({ page }) => {
+  await mockApi(page);
+  await page.route(`**/api/knowledge-bases/${KB_ID}/chat`, (r) => r.fulfill({ headers: { "Content-Type": "text/event-stream" }, body: sse([
+    ["retrieval", { conversation_id: CONV_ID, user_message_id: "u1", standalone_query: "x", sources: [SOURCE] }],
+    ["error", { code: "provider_unavailable", message: "down", partial: false, message_id: "m1" }],
+  ]) }));
+  await page.goto("/chat");
+  await page.getByLabel("Question", { exact: true }).fill("refund?");
+  await page.getByRole("button", { name: "Send question" }).click();
+  await expect(page.getByText(/could not be reached/)).toBeVisible();
+});
+
+test("real backend path: gateway down is reported on the chat page", async ({ page }) => {
+  await page.goto("/chat");
+  await expect(page.getByText(/could not be reached/).first()).toBeVisible();
+});

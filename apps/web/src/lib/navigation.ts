@@ -26,7 +26,7 @@ const item = (label: string, href: string, icon: LucideIcon, milestone: string, 
 export const NAVIGATION: NavGroup[] = [
   { title: "Workspace", items: [
     item("Home", "/", Home, "v0.1", true),
-    item("AI Chat", "/chat", MessagesSquare, "v0.4"),
+    item("AI Chat", "/chat", MessagesSquare, "v0.4", true),
     item("Playground", "/playground", Sparkles, "v0.2", true),
   ] },
   { title: "Knowledge", items: [
@@ -41,7 +41,7 @@ export const NAVIGATION: NavGroup[] = [
     item("Multi-Agent Workspace", "/multi-agent", Boxes, "v0.14"),
     item("Workflow Builder", "/workflows", Workflow, "v0.16"),
     item("Workflow Templates", "/workflow-templates", FolderKanban, "v0.16"),
-    item("Prompt Library", "/prompts", BookOpen, "v0.4"),
+    item("Prompt Library", "/prompts", BookOpen, "v0.15"),
     item("Memory", "/memory", Brain, "v0.13"),
   ] },
   { title: "Models & Integrations", items: [
@@ -71,4 +71,4 @@ export const RELEASES = [
   "v0.11", "v0.12", "v0.13", "v0.14", "v0.15", "v0.16", "v0.17", "v0.18", "v0.19", "v1.0",
 ] as const;
 
-export const CURRENT_RELEASE = "v0.3";
+export const CURRENT_RELEASE = "v0.4";

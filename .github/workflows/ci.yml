@@ -92,7 +92,7 @@ jobs:
         run: ollama pull "$CHAT_MODEL" && ollama pull "$EMBED_MODEL"
       - run: uv sync --frozen
       - name: Live tests against a real model (fails instead of skipping if Ollama is missing)
-        run: uv run pytest tests/test_llm_ollama_live.py tests/test_rag_live.py -v -m ollama
+        run: uv run pytest tests/test_llm_ollama_live.py tests/test_rag_live.py -v -rP -m ollama   # -rP prints what the real model answered
         env:
           RAGZ_TEST_DATABASE_URL: "postgresql://ragz_app:ci-app@localhost:5432/ragz_test"
           RAGZ_REQUIRE_OLLAMA: "1"
