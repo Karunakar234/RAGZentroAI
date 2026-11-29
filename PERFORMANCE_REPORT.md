@@ -1,6 +1,16 @@
 # Performance Report
 
-_Version 0.6.0 · 2026-11-28 · Sandbox: Linux x86_64, 16 vCPU, 7 GB RAM. Loopback, single client, sequential requests; no load testing yet._
+_Version 0.7.0 · 2026-11-29 · Sandbox: Linux x86_64, 16 vCPU, 7 GB RAM. Loopback, single client, sequential requests; no load testing yet._
+
+## v0.7 measurements (corrective pipeline)
+| Measurement | Result |
+|---|---|
+| Average chat turn, real models on a CI CPU runner (`qwen3:0.6b`, 200 output tokens max, 16 questions) | baseline **1.8–2.0 s**, corrective **2.0–2.1 s** (two runs): about +0.1–0.2 s per turn |
+| Fast path (strong evidence) | 0 extra model calls (asserted in integration tests) |
+| Worst case per turn | condensation + planner + 1 grading call per 8 passages + 2 rewrites × 2 retries + generation + 1 verifier call, bounded in code |
+| Lexical verification | no model call; runs over the answer once |
+
+**Interpretation:** on this question set the corrective steps mostly took the fast path, so their average cost was small. Questions without evidence now pay one rewrite call before "insufficient evidence"; set `corrective: "off"` to avoid it.
 
 ## v0.6 measurements (routing overhead)
 Local, full app on real PostgreSQL, instant fake models (so this is **platform overhead only**, without model time). 27 measured turns each, as p50 / p95:

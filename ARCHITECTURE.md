@@ -64,9 +64,12 @@ POST /knowledge-bases/{id}/chat ─▶ store user message
   │    model decomposes (rules fall back) │ expand? + rephrasings ─▶ queries × knowledge bases
   ├─ retrieve (v0.5): vector ∥ keyword ─▶ rank fusion ─▶ optional rerank ─▶ keep evidence
   │    (semantic score ≥ min_score OR ≥ 50% of query terms); filters applied in SQL
-  ├─ none left? ─▶ "insufficient evidence" (no model call)              [evidence gate]
+  ├─ corrective (v0.7): grade (scores; model for borderline) ─▶ none left or parts uncovered?
+  │    rewrite + retry (≤ 2, results need model confirmation) ─▶ still none? optional web (W#)
+  ├─ none left? ─▶ "insufficient evidence" (no answer model call)       [evidence gate]
   └─ prompt = system rules + history + <source id="S1">…</source>… (neutralized, untrusted data)
-       ─▶ ModelService.stream (fallback, usage, cost) ─▶ parse [S#] against retrieved ids
+       ─▶ ModelService.stream (fallback, usage, cost) ─▶ parse [S#]/[W#] against retrieved ids
+       ─▶ verify cited sentences (lexical; optional model) ─▶ flags in done + stored
        ─▶ store assistant message (status, citations snapshot, usage) ─▶ SSE done
 ```
 See ADR-017 (grounding contract) and ADR-018 (prompt-injection posture).

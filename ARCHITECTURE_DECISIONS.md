@@ -140,3 +140,28 @@ Next.js 16.4.6 · React 19.3 · Tailwind 4.3 · TanStack Query 5.108 · Spring B
 - `expand` slightly lowered single-question ranking (MRR 0.975 against 1.000).
 - `auto` stays the chat default for its cost profile and the visible plan. `expand` remains opt-in.
 - Tuning needs a larger corpus with distractors (v0.17).
+
+## ADR-022: Corrective RAG: grade cheaply, retry boundedly, flag rather than rewrite (accepted, v0.7)
+**Decision:**
+- Grading trusts strong retrieval scores, asks the model only about borderline passages, and only ever drops passages it is confident about.
+- Passages found by a model-written rewrite need positive model confirmation.
+- Retries are capped (0–2) and always recorded.
+- Answer verification is lexical by default (no model call). It reports unsupported and uncited sentences but does **not** regenerate, because the answer has already streamed to the user. Silently replacing it would be confusing and would double model cost.
+**Consequences:**
+- Every step is visible and stored with the answer.
+- Measured with a real 0.6B model on 12 answerable questions with distractors, in two CI runs:
+  - Corrective answered 6/12 and 5/12 correctly, against 5/12 and 4/12 for the baseline.
+  - Corrective gave 0 and 1 distractor-based wrong answers, against 1 and 1 for the baseline.
+  - Both declined 4/4 out-of-scope questions.
+  - The difference is within noise at this size.
+- **All** declines in both modes came from the model's own "insufficient evidence" reply, none from the evidence gate. With this model, generation, not retrieval, is the bottleneck. Grading with a 0.6B judge also let a distractor (another company's policy) through once.
+- Claims of improved accuracy wait for a larger labelled set and stronger models (v0.17).
+
+## ADR-023: Web fallback is opt-in twice and never blended (accepted, v0.7)
+**Decision:**
+- Web search runs only when the operator configures a SearXNG endpoint **and** the user enables it for a question **and** no document evidence remains.
+- Web results are separate sources (`W#`, URL shown) with a prompt instruction to say so, a `used_web` flag and a UI banner.
+- SearXNG was chosen because it is self-hostable and free, needing no API key or purchase. The URL goes through the SSRF guard.
+**Consequences:**
+- No silent mixing of internal knowledge and the open web.
+- Web snippets are short and untrusted, so answers from them are weaker and are labelled as such.

@@ -6,7 +6,14 @@ RAGZentro AI is an open-source, local-first platform for retrieval-augmented gen
 
 [![CI](https://github.com/Karunakar234/RAGZentroAI/actions/workflows/ci.yml/badge.svg)](https://github.com/Karunakar234/RAGZentroAI/actions/workflows/ci.yml)
 
-> **Status: v0.6.0 — Intelligent query routing (verified).** Ask questions about your documents in the AI Chat. Answers cite their passages, and say so when the documents don't cover the question. Multi-part and comparison questions are split into sub-questions, exact codes tilt the search toward keywords, greetings skip retrieval, and you can search several knowledge bases at once. The plan behind each answer is shown. Built on hybrid retrieval (v0.5), ingestion (v0.3) and the model gateway (v0.2). Corrective RAG (grading, retries, answer verification) arrives in v0.7. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) and [ROADMAP.md](ROADMAP.md).
+> **Status: v0.7.0 — Corrective & adaptive RAG (verified).** Ask questions about your documents in the AI Chat:
+> - Answers cite their passages and say so when the documents don't cover a question.
+> - Retrieved passages are graded, and the search retries with a rewritten query when evidence is missing.
+> - Each cited statement is checked against its sources, and unsupported or uncited statements are flagged.
+> - Web search can fill gaps if you enable it, and is always labelled.
+> - Multi-part questions are split, and several knowledge bases can be searched at once.
+>
+> Agentic RAG (a tool-using agent with budgets and history) arrives in v0.8. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) and [ROADMAP.md](ROADMAP.md).
 
 ## Architecture at a glance
 ```

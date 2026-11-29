@@ -1,6 +1,6 @@
 # Implementation Status
 
-_Last updated: 2026-11-28 · Current version: **0.6.0** · Previous: 0.5.0_
+_Last updated: 2026-11-29 · Current version: **0.7.0** · Previous: 0.6.0_
 
 Legend: ✅ verified by tests that actually ran (locally or in CI) · 🟡 implemented, verification pending · ⬜ not started
 
@@ -191,16 +191,60 @@ Monorepo, Next.js / Spring Boot / FastAPI services, PostgreSQL + pgvector, RLS t
 | Model-context-aware budgets (derive budgets from each model's context length) | v0.7 |
 | HyDE (hypothetical answer embeddings) and step-back prompting | v0.7 |
 
-## Overall progress
-6 of 20 releases verified complete (v0.1–v0.6). Counted by releases, not by estimated effort.
+## v0.7: Corrective & adaptive RAG (✅ complete, verified 2026-11-29)
+| Area | Item | Status | Evidence |
+|---|---|---|---|
+| Relevance grading | Score-first, model for borderline, drop only when confident, verdict per source | ✅ | unit (thresholds, flag parsing) + integration (fast path with zero grader calls; borderline graded, irrelevant passage dropped with reason) |
+| Corrective retries | Rewrite + re-retrieve, 0–2 attempts, rewrite results need model confirmation | ✅ | integration (retry finds evidence; unconfirmed results rejected; bound respected; `max_retries` 0) |
+| Sufficiency | Coverage per sub-question from per-query evidence; uncovered parts named in the prompt | ✅ | integration |
+| Verification | Lexical per-sentence support, uncited-claim detection, optional model re-check, stored with the answer | ✅ | unit (splitting, support math, unknown ids) + integration (supported, unsupported, uncited; model re-check; off) |
+| Web fallback | SearXNG, opt-in on server and request, SSRF-guarded, labelled `W#` sources, `used_web` | ✅ | unit (filtering, private/metadata blocking, errors) + integration (off by default, server required, labelled prompt and citations) |
+| Adaptive depth | Fast path without model calls when evidence is strong; trace with model calls and timing | ✅ | integration |
+| Evaluation | Answer-level, with distractors, baseline vs corrective, real models in CI | ✅ measured · ⚠️ difference within noise | CI runs 46225821785 (run 1) and 46226195069 (run 2) |
+| Web UI | Options, checks line, unsupported statements, web banner, safe outbound links | ✅ | 3 unit + 2 E2E runs + axe |
 
-## Next milestone: v0.7 Corrective & adaptive RAG
+**Measured: answer correctness (CI, `qwen3:0.6b` + `all-minilm`, 9 documents including 4 distractors, 12 answerable and 4 out-of-scope questions):**
+
+| Mode | Correct | Wrong (distractor value) | Declined | Out-of-scope declined | Avg time per turn |
+|---|---|---|---|---|---|
+| baseline, run 1 | 5/12 | 1 | 6 | 4/4 | 2.0 s |
+| corrective, run 1 | 6/12 | 0 | 5 | 4/4 | 2.1 s |
+| baseline, run 2 | 4/12 | 1 | 6 (all by the model, 0 by the evidence gate) | 4/4 | 1.8 s |
+| corrective, run 2 | 5/12 | 1 | 6 (all by the model) | 4/4 | 2.0 s |
+
+**What this shows:**
+- Corrective was one answer better in both runs, but with 12 questions and a non-deterministic 0.6B model that is **not** a demonstrated improvement.
+- With this model the answer model, not retrieval, is the bottleneck: it declined questions whose evidence was in its prompt.
+- A larger set and a stronger model are needed before claiming accuracy gains (v0.17).
+
+**v0.7 acceptance criteria:**
+1. ✅
+2. ✅
+3. ✅
+4. ✅ Flagging, not regeneration (ADR-022).
+5. ✅
+6. ✅
+7. ✅ Measured; not a significant difference.
+8. ✅
+
+### Not in v0.7 (tracked, not claimed)
+| Item | Planned |
+|---|---|
+| Regenerating answers whose claims fail verification (needs buffered answers and a UI for revisions) | v0.8+ |
+| Grading each sub-question's passages separately (today grading uses the whole question) | v0.8 |
+| Model-context-aware budgets; HyDE / step-back prompting | v0.8 |
+| Bigger evaluation set, stronger models, significance testing | v0.17 |
+
+## Overall progress
+7 of 20 releases verified complete (v0.1–v0.7). Counted by releases, not by estimated effort.
+
+## Next milestone: v0.8 Agentic RAG
 Acceptance criteria:
-1. Relevance grading of retrieved passages (cheap scores first, model grader for borderline cases) before generation; irrelevant passages are dropped with the reason recorded.
-2. Bounded corrective retries: when grading finds too little evidence, the system rewrites the query (or switches strategy) and retrieves again, at most N times, with every attempt visible in the plan.
-3. Sufficiency check: per sub-question, decide whether the evidence answers it; answer the covered parts and name the uncovered ones.
-4. Answer verification: after generation, check that cited sources support their sentences (faithfulness); flag or regenerate unsupported answers within a budget.
-5. Optional web fallback through a configured search connector, **off by default**, clearly labelled as web sources, never mixed silently with documents.
-6. Adaptive depth: simple questions take the fast path; corrective steps only when needed; latency and model calls per turn reported.
-7. A larger evaluation corpus with distractors so corrective steps can be measured (baseline vs corrective: answer correctness on a labelled set with real models in CI).
-8. Web: the plan panel shows grading, retries and verification outcomes.
+1. A tool-using retrieval agent (ReAct-style loop) whose tools are read-only and allow-listed: search a knowledge base (any strategy), read a document's chunks, list documents, and the v0.7 web search when enabled.
+2. Hard budgets per run, enforced in code: maximum steps, model calls, tokens, cost and wall time; the run stops with a clear reason when a budget is hit.
+3. Loop prevention: repeated identical tool calls are detected and refused; the agent must make progress or stop.
+4. Execution history: every run, step, tool call (input and output summary), model call, cost and outcome is stored (RLS) and viewable.
+5. Tool permissions are code-enforced; any future tool with side effects requires human approval (approval gate in place, even if no such tool ships in v0.8).
+6. Tool outputs are untrusted: they cannot change the agent's instructions or permissions (prompt-injection tests with hostile documents and hostile tool outputs).
+7. The final answer keeps v0.4–v0.7 guarantees: citations, insufficient-evidence behaviour and verification.
+8. Web: Agent runs page (start a run, live steps, budgets used, history list); live CI test with a real model completing a multi-step question.

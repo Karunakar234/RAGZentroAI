@@ -1,20 +1,34 @@
 # Test Results
 
-_Updated: 2026-11-28 (v0.6.0) · Local: Linux sandbox, Python 3.13.18, Node 22.23.5, PostgreSQL 16.15 + pgvector 0.6.0, Google Chrome · CI: GitHub Actions ubuntu-latest, Temurin 21, pgvector/pgvector:pg16 (pgvector 0.8.7), Ollama (latest) with `qwen3:0.6b` + `all-minilm`._
+_Updated: 2026-11-29 (v0.7.0) · Local: Linux sandbox, Python 3.13.18, Node 22.23.5, PostgreSQL 16.15 + pgvector 0.6.0, Google Chrome · CI: GitHub Actions ubuntu-latest, Temurin 21, pgvector/pgvector:pg16 (pgvector 0.8.7), Ollama (latest) with `qwen3:0.6b` + `all-minilm`._
 
-CI run [46221590152](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46221590152) on `feat/v0.6-routing`: **7/7 jobs green**, no flaky retries. Only results that actually ran are counted.
+CI runs [46225821785](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46225821785) and [46226195069](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46226195069) on `feat/v0.7-corrective`: **7/7 jobs green** in both, no flaky retries. Counts are from the second run. Only results that actually ran are counted.
 
 | Suite | Where | Discovered | Executed | Passed | Failed | Skipped | Blocked | Coverage |
 |---|---|---|---|---|---|---|---|---|
 | database behavioural checks (as `ragz_app`) | local + CI | 22 | 22 | 22 | 0 | 0 | 0 | n/a |
-| ai-engine (pytest; unit + fake servers + real Postgres as `ragz_app`) | local + CI | 213 | 206 | 206 | 0 | 7 (live-model tests, run in the LLM job) | 0 | **93.5%** lines+branches |
-| ai-engine **live** (real Ollama + real PostgreSQL, incl. retrieval and routing evaluation) | CI | 8 | 8 | 8 | 0 | 0 | 0 | n/a |
+| ai-engine (pytest; unit + fake servers + real Postgres as `ragz_app`) | local + CI | 238 | 230 | 230 | 0 | 8 (live-model tests, run in the LLM job) | 0 | **93.8%** lines+branches |
+| ai-engine **live** (real Ollama + real PostgreSQL, incl. retrieval, routing and answer evaluation) | CI | 9 | 9 | 9 | 0 | 0 | 0 | n/a |
 | api-gateway (JUnit 5, incl. Flyway V1–V7 on real Postgres) | CI | 45 | 45 | 45 | 0 | 0 | 0 | JaCoCo artifact (% not read) |
-| web unit (Vitest) | local + CI | 44 | 44 | 44 | 0 | 0 | 0 | not re-measured this iteration |
-| web E2E + axe (Playwright, desktop + mobile) | local + CI | 62 | 59 | 59 | 0 | 3 (intentional, desktop-only) | 0 | n/a |
+| web unit (Vitest) | local + CI | 47 | 47 | 47 | 0 | 0 | 0 | not re-measured this iteration |
+| web E2E + axe (Playwright, desktop + mobile) | local + CI | 64 | 61 | 61 | 0 | 3 (intentional, desktop-only) | 0 | n/a |
 | tutorials | local + CI | 21 | 21 | 21 | 0 | 0 | 0 | n/a |
 | full-stack smoke (Docker Compose, real containers, real Ollama embeddings) | CI | 21 assertions | 21 | 21 | 0 | 0 | 0 | n/a |
-| **Total** | | **436** | **426** | **426** | **0** | **10** | **0** | |
+| **Total** | | **467** | **456** | **456** | **0** | **11** | **0** | |
+
+## What the v0.7 corrective tests prove
+- **Unit (13):** grading thresholds; flag parsing (6 shapes); sentence splitting; content words; lexical support math; verification without a model (unknown ids → uncited); web results filtered and bounded; private and metadata addresses refused; web errors contained.
+- **Integration (11), real PostgreSQL with a scripted model:**
+  - Fast path makes zero grader calls.
+  - A borderline passage is judged by the model and the irrelevant one dropped with its reason.
+  - A retry finds evidence through a rewrite; unconfirmed retry results are rejected (insufficient evidence, no answer call).
+  - Retries are bounded (2 and 0).
+  - Uncovered sub-questions are named in the prompt.
+  - Verification: supported, unsupported and uncited sentences, stored with the answer; model re-check; verification off.
+  - Web fallback: off by default, needs server configuration, labelled sources and prompt, a `javascript:` URL dropped.
+  - Corrective off skips every step.
+- **Live (CI):** answer-level comparison with distractors (tables in IMPLEMENTATION_STATUS). Every question and verdict is printed in the CI log.
+- **Web:** 3 unit tests and 1 E2E test × 2 projects: web banner, unsupported statements, checks line, safe outbound link, options sent, axe.
 
 ## What the v0.6 routing tests prove
 - **Unit (19):**

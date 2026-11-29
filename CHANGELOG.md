@@ -2,6 +2,38 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: SemVer (0.x = pre-release).
 
+## [0.7.0] - 2026-11-29: Corrective & adaptive RAG
+### Added
+- **Relevance grading** (chat option `corrective`, default `auto`):
+  - Passages with strong retrieval evidence (similarity ≥ 0.5 or ≥ 75% of query terms) are accepted without a model call.
+  - Borderline passages are judged in one call by the chat model, which sees them as untrusted data.
+  - Only passages judged irrelevant are dropped. If the grader fails, borderline passages are kept.
+  - Every passage carries its verdict (`grade`), and dropped passages are listed with a reason.
+- **Bounded corrective retries** (`max_retries` 0–2, default 1): when no evidence survives, or a sub-question has none, the model writes a different query and retrieval runs again. Passages found by a rewrite are kept only if the model confirms them, because their retrieval scores describe the rewrite, not the question. Every attempt is recorded.
+- **Sufficiency per sub-question:**
+  - A sub-question counts as covered only by a passage that is evidence for that sub-question's own query.
+  - Uncovered parts are listed, and the answer prompt tells the model to say the documents do not cover them.
+- **Answer verification** (`verify`: `lexical` by default, `model`, `off`):
+  - Each cited sentence is checked against the sources it cites by content-word overlap.
+  - Factual-looking sentences without citations are reported as `uncited`.
+  - `model` re-checks the weak ones.
+  - Results come back in `done.verification`, are stored with the message, and are **flagged, not silently rewritten**.
+- **Web fallback**, off by default, in two places: the server needs `RAGZ_WEB_SEARCH_URL` (a self-hosted SearXNG JSON API) and the request needs `web_fallback: true`.
+  - It is used only when no document evidence remains.
+  - Results are separate `W#` sources with `kind: "web"` and their URL. The prompt tells the model to say the answer comes from the web, and `done.used_web` is set.
+  - SSRF-guarded (metadata addresses are always blocked); only http(s) results are kept.
+- **Adaptive depth:** strong evidence takes the fast path (no extra model calls). The retrieval event reports the corrective trace: attempts, dropped passages, uncovered parts, web use, model calls, milliseconds.
+- **Answer-level evaluation:** `benchmarks/rag` adds 4 distractor documents with conflicting numbers, 12 answerable and 4 out-of-scope questions. The live CI job compares baseline and corrective with real `qwen3:0.6b`.
+- **Web:**
+  - Chat options for corrective checks, verification and web search.
+  - Each answer shows a "Checks" line, unsupported statements, and a banner when web results were used.
+  - Web citations link out with `rel="noopener noreferrer nofollow"`.
+  - Citations open the right knowledge base.
+### Fixed
+- **Multi-list fusion recorded list positions instead of query positions** (v0.6). With several knowledge bases, a passage could be credited to the wrong sub-question. Per-query evidence is now kept through fusion.
+### Changed
+- In chat (corrective `auto`), an unanswerable question now costs one rewrite call before "insufficient evidence". `corrective: "off"` restores v0.6 behaviour.
+
 ## [0.6.0] - 2026-11-28: Intelligent query routing
 ### Added
 - **Query analysis (rules first, no model call):** each question is classified as chitchat (greetings, thanks), lookup, multi-part or comparison. Rules also spot identifiers (error codes, SKUs, versions, ticket numbers, quoted phrases).

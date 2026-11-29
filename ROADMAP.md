@@ -10,8 +10,8 @@ A release is marked done only when its acceptance criteria are verified (see IMP
 | **v0.4** | Basic & conversational RAG | Chat API + UI with citations; query condensation for follow-ups; "insufficient evidence" responses | **✅ Complete (verified 2026-11-28)** |
 | **v0.5** | Hybrid retrieval & reranking | BM25/tsvector + vector with reciprocal rank fusion; cross-encoder reranker; metadata filters | **✅ Complete (verified 2026-11-28)** |
 | **v0.6** | Intelligent query routing | Intent classification, rewriting, decomposition, multi-query; strategy auto-selection | **✅ Complete (verified 2026-11-28)** |
-| v0.7 | Corrective & adaptive RAG | Relevance grading, bounded retries, web fallback, sufficiency checks | **Next** |
-| v0.8 | Agentic RAG | Tool-using retrieval agent with budgets, execution history, loop prevention | Planned |
+| **v0.7** | Corrective & adaptive RAG | Relevance grading, bounded retries, web fallback, sufficiency checks | **✅ Complete (verified 2026-11-29)** |
+| v0.8 | Agentic RAG | Tool-using retrieval agent with budgets, execution history, loop prevention | **Next** |
 | v0.9 | GraphRAG | Entity/relation extraction, Neo4j adapter, graph + vector retrieval | Planned |
 | v0.10 | Multimodal RAG | Images/tables/OCR, vision models | Planned |
 | v0.11 | SQL & structured data agents | Read-only SQL agent with allow-listed schemas | Planned |

@@ -1,6 +1,16 @@
 # Security Report
 
-_Version 0.6.0 · 2026-11-28_
+_Version 0.7.0 · 2026-11-29_
+
+## v0.7 review (corrective RAG and web fallback)
+| Threat | Control | Evidence |
+|---|---|---|
+| SSRF through the web search endpoint | The SearXNG URL is checked by the v0.2 guard before every call (http(s) only, DNS-resolved; metadata and link-local always blocked; private addresses only when the server allows them); no redirects | unit (private refused, metadata refused even when private is allowed) |
+| Untrusted web content | Only http(s) result URLs are kept; snippets are capped at 800 characters and neutralized like documents; separate `W#` ids with `kind="web"`; the model is told to say the answer comes from the web; UI banner; outbound links use `rel="noopener noreferrer nofollow"` | unit + integration + E2E |
+| Silent mixing of web and internal knowledge | Web runs only when the operator and the user both enable it **and** no document evidence remains | integration (off by default; server config required) |
+| Injection into grader or verifier prompts | Passages and claims neutralized (`<passage>`, `<claim>`), declared untrusted. Graders can only drop passages; verifiers can only flag sentences. Neither can add content or change permissions | unit + code |
+| Cost amplification | Per turn: at most 1 grading call per batch of 8 passages, 2 rewrite calls per retry, 2 retries, 1 verifier call; web at most 5 results | code + integration (bounds) |
+| Data exposure in stored traces | Traces hold titles, chunk indexes, verdicts and queries, never document text beyond the existing citation excerpts | code review |
 
 ## v0.6 review (query routing)
 | Threat | Control | Evidence |
