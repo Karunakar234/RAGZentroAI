@@ -19,7 +19,7 @@ EVIDENCE_CHARS = 2000
 
 class SearchInput(BaseModel):
     query: str = Field(min_length=2, max_length=500)
-    strategy: str | None = Field(default=None, pattern="^(vector|keyword|hybrid)$")
+    strategy: str | None = Field(default=None, pattern="^(vector|keyword|hybrid|hybrid_rerank)$")
     k: int = Field(default=4, ge=1, le=8)
 
 
@@ -163,9 +163,9 @@ class Toolbox:
         return text
 
     async def _search(self, args: SearchInput) -> ToolResult:
+        if args.strategy == "hybrid_rerank" and not self.kb.get("rerank_model"):
+            return ToolResult("This knowledge base has no rerank model. Use strategy hybrid instead.")
         params = Params.for_kb(self.kb, strategy=args.strategy, k=args.k)
-        if params.strategy == "hybrid_rerank":
-            params.strategy = "hybrid"  # reranking is a chat feature; the agent iterates instead
         hits, _ = await search_many(
             self.retriever, self.org, [Target(self.kb, params)], [args.query], args.k, self.cid
         )
