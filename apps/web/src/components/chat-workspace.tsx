@@ -371,7 +371,22 @@ function SourceCard({ source, kbId }: { source: Citation; kbId: string }) {
       </p>
       <p className="line-clamp-5 whitespace-pre-wrap">{source.excerpt}</p>
       {source.grade && <p className="mt-1 text-[11px] text-muted">{source.grade}</p>}
-      {source.kind === "web" && source.url ? (
+      {source.graph_facts && source.graph_facts.length > 0 && (
+        <ul className="mt-1 space-y-0.5 text-[11px] text-muted" aria-label={`Graph facts in ${source.source}`}>
+          {source.graph_facts.map((f) => <li key={f}>{f}</li>)}
+        </ul>
+      )}
+      {source.kind === "topic" ? (
+        <ul className="mt-1 space-y-0.5" aria-label={`Passages behind ${source.source}`}>
+          {(source.evidence ?? []).map((e) => (
+            <li key={e.chunk_id}>
+              <Link className="text-accent underline" href={`/knowledge/${source.knowledge_base_id ?? kbId}?doc=${e.document_id}`}>
+                {e.title} · passage {e.chunk_index + 1}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : source.kind === "web" && source.url ? (
         <a className="mt-1 inline-block break-all text-accent underline" href={source.url} target="_blank" rel="noopener noreferrer nofollow">
           {source.url}
         </a>

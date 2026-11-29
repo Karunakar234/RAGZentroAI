@@ -168,3 +168,24 @@ test("retrieval settings save, and changing the language asks before re-indexing
   await expect(page.getByText("Saved. Re-indexing 1 document.")).toBeVisible();
   expect(patch).toMatchObject({ keyword_weight: 2, text_search_config: "simple", retrieval_strategy: "hybrid", rerank_model: null });
 });
+
+test("turning on the knowledge graph sends the graph model and unlocks the graph strategy", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/models", (r) => r.fulfill({ json: { ...MODELS, data: [...MODELS.data,
+    { id: "ollama/qwen3:8b", provider: "ollama", name: "qwen3:8b", local: true, context_length: 40960,
+      capabilities: { chat: true, streaming: true, embeddings: false, tools: true, vision: false, thinking: false } }] } }));
+  await page.route(`**/api/knowledge-bases/${KB_ID}/documents`, (r) => r.fulfill({ json: { data: [doc({ graph_status: "partial", graph_chunks_failed: 1 })] } }));
+  let patch: Record<string, unknown> | null = null;
+  page.on("request", (req) => { if (req.method() === "PATCH") patch = req.postDataJSON() as Record<string, unknown>; });
+  await page.goto(`/knowledge/${KB_ID}`);
+  await expect(page.getByText("graph partial (1 passage not extracted)")).toBeVisible();
+  await page.getByText("Retrieval settings").click();
+  const strategy = page.getByLabel("Default strategy");
+  await expect(strategy.locator('option[value="graph"]')).toBeDisabled();
+  await page.getByLabel("Knowledge graph model").selectOption("ollama/qwen3:8b");
+  await strategy.selectOption("graph");
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect(page.getByText("Saved. Re-indexing 1 document.")).toBeVisible();
+  expect(patch).toMatchObject({ graph_model: "ollama/qwen3:8b", retrieval_strategy: "graph" });
+});

@@ -16,6 +16,8 @@ export interface KnowledgeBase {
   keyword_weight: number;
   rerank_model: string | null;
   rerank_method: "llm" | "api";
+  /** v0.9: chat model that extracts entities and relations while indexing; null = no knowledge graph. */
+  graph_model: string | null;
   document_count: number;
   chunk_count: number;
   created_at: string;
@@ -41,10 +43,12 @@ export interface DocumentRow {
   updated_at: string;
   job_id: string | null;
   job_status: JobStatus | null;
-  job_stage: "extracting" | "chunking" | "embedding" | "storing" | null;
+  job_stage: "extracting" | "chunking" | "embedding" | "graph" | "storing" | null;
   job_progress: number | null;
   job_attempts: number | null;
   job_max_attempts: number | null;
+  graph_status?: "off" | "extracted" | "partial" | "failed";
+  graph_chunks_failed?: number;
 }
 
 export interface DocumentDetail extends DocumentRow {
@@ -74,7 +78,7 @@ export interface ChunkRow {
   document_version: number;
 }
 
-export type Strategy = "vector" | "keyword" | "hybrid" | "hybrid_rerank";
+export type Strategy = "vector" | "keyword" | "hybrid" | "hybrid_rerank" | "graph";
 export type SearchLanguage = "simple" | "english" | "spanish" | "french" | "german" | "italian" | "portuguese" | "dutch" | "russian";
 
 export const STRATEGIES: { value: Strategy; label: string; hint: string }[] = [
@@ -82,6 +86,7 @@ export const STRATEGIES: { value: Strategy; label: string; hint: string }[] = [
   { value: "vector", label: "Semantic", hint: "embedding similarity only" },
   { value: "keyword", label: "Keyword", hint: "full-text match with stemming" },
   { value: "hybrid_rerank", label: "Hybrid + rerank", hint: "hybrid, then a reranker reorders the top results" },
+  { value: "graph", label: "Graph + hybrid", hint: "hybrid plus passages linked through the knowledge graph" },
 ];
 export const SEARCH_LANGUAGES: SearchLanguage[] = ["english", "simple", "spanish", "french", "german", "italian", "portuguese", "dutch", "russian"];
 
@@ -161,12 +166,23 @@ const STAGE_TEXT: Record<string, string> = {
   extracting: "Extracting text",
   chunking: "Chunking",
   embedding: "Embedding",
+  graph: "Extracting entities and relations",
   storing: "Saving",
 };
 
 /** One human-readable line describing where a document is in the pipeline. */
+/** Knowledge-graph extraction outcome for an indexed document ("" when the graph is off). */
+export function graphNote(doc: Pick<DocumentRow, "graph_status" | "graph_chunks_failed">): string {
+  switch (doc.graph_status) {
+    case "extracted": return " · graph extracted";
+    case "partial": return ` · graph partial (${doc.graph_chunks_failed ?? 0} passage${doc.graph_chunks_failed === 1 ? "" : "s"} not extracted)`;
+    case "failed": return " · graph extraction failed";
+    default: return "";
+  }
+}
+
 export function describeStatus(doc: Pick<DocumentRow, "status" | "job_status" | "job_stage" | "job_progress"
-  | "job_attempts" | "job_max_attempts" | "error_message" | "chunk_count">): string {
+  | "job_attempts" | "job_max_attempts" | "error_message" | "chunk_count" | "graph_status" | "graph_chunks_failed">): string {
   if (doc.job_status === "queued") {
     return (doc.job_attempts ?? 0) > 0
       ? `Retrying (attempt ${(doc.job_attempts ?? 0) + 1} of ${doc.job_max_attempts ?? 3})`
@@ -178,7 +194,7 @@ export function describeStatus(doc: Pick<DocumentRow, "status" | "job_status" | 
   if (doc.status === "failed") return doc.error_message ?? "Processing failed";
   if (doc.status === "indexed") {
     const note = doc.job_status === "failed" ? " (latest version failed; previous version kept)" : "";
-    return `Indexed · ${doc.chunk_count} chunk${doc.chunk_count === 1 ? "" : "s"}${note}`;
+    return `Indexed · ${doc.chunk_count} chunk${doc.chunk_count === 1 ? "" : "s"}${graphNote(doc)}${note}`;
   }
   return "Pending";
 }

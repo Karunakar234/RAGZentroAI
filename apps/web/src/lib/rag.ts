@@ -14,9 +14,13 @@ export interface Citation {
   cited: boolean;
   knowledge_base_id?: string | null;
   knowledge_base_name?: string | null;
-  kind?: "document" | "web";
+  kind?: "document" | "web" | "topic";
   url?: string | null;
   grade?: string | null;
+  /** v0.9: knowledge-graph facts this passage states, e.g. "Priya Nair —manages→ Data Platform Team". */
+  graph_facts?: string[];
+  /** v0.9: for topic summaries, the passages the summary was written from. */
+  evidence?: { chunk_id: string; document_id: string; title: string; chunk_index: number; page: number | null }[];
 }
 
 export interface CorrectiveTrace {

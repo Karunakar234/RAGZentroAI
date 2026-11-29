@@ -325,10 +325,11 @@ function RetrievalSettings({ kb, onSaved }: { kb: KnowledgeBase; onSaved: () => 
   const [form, setForm] = useState({
     retrieval_strategy: kb.retrieval_strategy, vector_weight: String(kb.vector_weight), keyword_weight: String(kb.keyword_weight),
     rerank_model: kb.rerank_model ?? "", rerank_method: kb.rerank_method, text_search_config: kb.text_search_config,
-    embedding_model: kb.embedding_model,
+    embedding_model: kb.embedding_model, graph_model: kb.graph_model ?? "",
   });
   const [message, setMessage] = useState<string | null>(null);
-  const reindexes = form.embedding_model !== kb.embedding_model || form.text_search_config !== kb.text_search_config;
+  const reindexes = form.embedding_model !== kb.embedding_model || form.text_search_config !== kb.text_search_config
+    || (form.graph_model !== (kb.graph_model ?? "") && form.graph_model !== "");
   const save = useMutation({
     mutationFn: async () => {
       const body: Record<string, unknown> = {
@@ -337,6 +338,7 @@ function RetrievalSettings({ kb, onSaved }: { kb: KnowledgeBase; onSaved: () => 
       };
       if (form.text_search_config !== kb.text_search_config) body.text_search_config = form.text_search_config;
       if (form.embedding_model !== kb.embedding_model) body.embedding_model = form.embedding_model;
+      if (form.graph_model !== (kb.graph_model ?? "")) body.graph_model = form.graph_model || null;
       return (await (await send(`/api/knowledge-bases/${kb.id}`, "PATCH", body)).json()) as { documents_requeued: number };
     },
     onSuccess: async (r) => {
@@ -348,7 +350,7 @@ function RetrievalSettings({ kb, onSaved }: { kb: KnowledgeBase; onSaved: () => 
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (reindexes && !window.confirm("Changing the embedding model or language re-indexes every document in this knowledge base. Continue?")) return;
+    if (reindexes && !window.confirm("Changing the embedding model, language or knowledge-graph model re-indexes every document in this knowledge base. Continue?")) return;
     save.mutate();
   }
 
@@ -358,8 +360,18 @@ function RetrievalSettings({ kb, onSaved }: { kb: KnowledgeBase; onSaved: () => 
       <form onSubmit={submit} className="mt-3 space-y-3" aria-label="Retrieval settings">
         <label className="block text-xs text-muted">Default strategy
           <select className={cn(fieldClass, "mt-1")} value={form.retrieval_strategy} onChange={(e) => setForm({ ...form, retrieval_strategy: e.target.value as Strategy })}>
-            {STRATEGIES.map((x) => <option key={x.value} value={x.value}>{x.label}: {x.hint}</option>)}
+            {STRATEGIES.map((x) => <option key={x.value} value={x.value} disabled={x.value === "graph" && !form.graph_model}>{x.label}: {x.hint}</option>)}
           </select>
+        </label>
+        <label className="block text-xs text-muted">Knowledge graph
+          <select className={cn(fieldClass, "mt-1")} value={form.graph_model} aria-label="Knowledge graph model" aria-describedby="graph-model-hint"
+            onChange={(e) => setForm({ ...form, graph_model: e.target.value,
+              retrieval_strategy: !e.target.value && form.retrieval_strategy === "graph" ? "hybrid" : form.retrieval_strategy })}>
+            <option value="">Off</option>
+            {form.graph_model && !chatModels.some((m) => m.id === form.graph_model) && <option value={form.graph_model}>{form.graph_model}</option>}
+            {chatModels.map((m) => <option key={m.id} value={m.id}>Extract with {m.id}</option>)}
+          </select>
+          <span id="graph-model-hint" className="mt-1 block">One model call per passage while indexing. Turning it on processes every document again; turning it off removes the graph.</span>
         </label>
         <div className="grid grid-cols-2 gap-2">
           <label className="block text-xs text-muted">Semantic weight

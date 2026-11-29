@@ -33,7 +33,7 @@ export const NAVIGATION: NavGroup[] = [
     item("Knowledge Bases", "/knowledge", LibraryBig, "v0.3", true),
     item("Document Explorer", "/documents", FileSearch, "v0.3", true),
     item("RAG Strategy Studio", "/rag-studio", Layers, "v0.6"),
-    item("Graph Explorer", "/graph", Network, "v0.9"),
+    item("Graph Explorer", "/graph", Network, "v0.9", true),
     item("Database Explorer", "/databases", Database, "v0.11"),
   ] },
   { title: "Agents & Workflows", items: [
@@ -71,4 +71,4 @@ export const RELEASES = [
   "v0.11", "v0.12", "v0.13", "v0.14", "v0.15", "v0.16", "v0.17", "v0.18", "v0.19", "v1.0",
 ] as const;
 
-export const CURRENT_RELEASE = "v0.8";
+export const CURRENT_RELEASE = "v0.9";
