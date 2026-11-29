@@ -488,6 +488,70 @@ BEGIN
   END IF;
 END $$;
 
+-- 26. MCP servers, tools and connectors are tenant-isolated; tools default to needing approval
+SET app.current_org = '00000000-0000-0000-0000-00000000000a';
+INSERT INTO mcp_servers (id, organization_id, name, transport, url)
+  VALUES ('00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-00000000000a', 'crm', 'http', 'https://mcp.example/mcp');
+INSERT INTO mcp_tools (id, organization_id, server_id, name, input_schema)
+  VALUES ('00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-00000000000a',
+          '00000000-0000-0000-0000-0000000000e1', 'create_ticket', '{"type": "object"}');
+INSERT INTO connectors (id, organization_id, knowledge_base_id, name, kind, config)
+  VALUES ('00000000-0000-0000-0000-0000000000e3', '00000000-0000-0000-0000-00000000000a',
+          '00000000-0000-0000-0000-0000000000a1', 'docs site', 'web', '{"start_urls": []}');
+INSERT INTO connector_syncs (organization_id, connector_id)
+  VALUES ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000e3');
+DO $$
+BEGIN
+  IF (SELECT read_only FROM mcp_tools WHERE id = '00000000-0000-0000-0000-0000000000e2') THEN
+    RAISE EXCEPTION 'a new MCP tool is read-only by default';
+  END IF;
+  BEGIN
+    INSERT INTO mcp_servers (organization_id, name, transport) VALUES ('00000000-0000-0000-0000-00000000000a', 'local', 'stdio');
+    RAISE EXCEPTION 'stdio server without a command key accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO mcp_servers (organization_id, name, transport, url) VALUES ('00000000-0000-0000-0000-00000000000a', 'Bad Name!', 'http', 'https://x');
+    RAISE EXCEPTION 'non-identifier server name accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO connector_syncs (organization_id, connector_id)
+      VALUES ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000e3');
+    RAISE EXCEPTION 'two running syncs for one connector';
+  EXCEPTION WHEN unique_violation THEN NULL;
+  END;
+END $$;
+SET app.current_org = '00000000-0000-0000-0000-00000000000b';
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM mcp_servers) + (SELECT count(*) FROM mcp_tools) + (SELECT count(*) FROM connectors)
+     + (SELECT count(*) FROM connector_syncs) <> 0 THEN
+    RAISE EXCEPTION 'tenant B can see tenant A MCP servers or connectors';
+  END IF;
+  BEGIN
+    INSERT INTO mcp_tools (organization_id, server_id, name, input_schema)
+      VALUES ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000000e1', 'x', '{}');
+    RAISE EXCEPTION 'tool attached to a foreign server';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO connector_items (organization_id, connector_id, external_id, status)
+      VALUES ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000000e3', 'https://x', 'synced');
+    RAISE EXCEPTION 'item attached to a foreign connector';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  END;
+END $$;
+SET app.current_org = '00000000-0000-0000-0000-00000000000a';
+DELETE FROM mcp_servers WHERE id = '00000000-0000-0000-0000-0000000000e1';
+DELETE FROM connectors WHERE id = '00000000-0000-0000-0000-0000000000e3';
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM mcp_tools) + (SELECT count(*) FROM connector_syncs) <> 0 THEN
+    RAISE EXCEPTION 'tools or syncs outlived their parent';
+  END IF;
+END $$;
+
 -- 18. conversations and messages are tenant-isolated, and cascade with their knowledge base
 SET app.current_org = '00000000-0000-0000-0000-00000000000a';
 INSERT INTO conversations (id, organization_id, knowledge_base_id, title, model)

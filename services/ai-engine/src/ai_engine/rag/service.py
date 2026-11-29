@@ -75,6 +75,11 @@ class ChatTurn:
     data: str = "auto"  # "off" | "auto": also query the knowledge base's tables (v0.11)
 
 
+def source_link(uri: Any) -> str | None:
+    """A document's original web address, when it has one (connector items)."""
+    return uri if isinstance(uri, str) and uri.startswith(("https://", "http://")) else None
+
+
 def parse_sse(chunk: str) -> tuple[str, dict[str, Any]]:
     event, data = "", "{}"
     for line in chunk.strip().splitlines():
@@ -256,6 +261,7 @@ class RagService:
                 modality=str((h["metadata"] or {}).get("kind") or "text"),
                 asset_id=(h["metadata"] or {}).get("asset_id"),
                 described_by=(h["metadata"] or {}).get("described_by"),
+                url=source_link(h.get("source_uri")),  # v0.12: synced pages and files link to their source
             )
             for i, h in enumerate(hits, start=1)
         ]

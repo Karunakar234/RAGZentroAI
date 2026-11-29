@@ -22,7 +22,7 @@ SEARCH_CONFIGS = (
 )
 
 HIT_COLUMNS = """c.id, c.chunk_index, c.content, c.page_number, c.metadata, c.document_version,
-    d.id AS document_id, d.title, d.mime_type, d.created_at AS document_created_at"""
+    d.id AS document_id, d.title, d.mime_type, d.created_at AS document_created_at, d.source_uri"""
 
 
 @dataclass

@@ -84,7 +84,8 @@ def _evidence(h: dict[str, Any], kind: str = "document") -> dict[str, Any]:
         "content": str(h.get("content", ""))[:EVIDENCE_CHARS],
         "score": float(h.get("score") or 0.0),
         "knowledge_base_id": h.get("knowledge_base_id"),
-        "url": h.get("url"),
+        "url": h.get("url")
+        or (h["source_uri"] if str(h.get("source_uri", "")).startswith(("https://", "http://")) else None),
         "modality": ((h.get("metadata") or {}).get("kind")) or "text",
         "asset_id": (h.get("metadata") or {}).get("asset_id"),
     }
@@ -188,6 +189,8 @@ class Toolbox:
                 f"{'.'.join(str(p) for p in e['loc']) or 'input'}: {e['msg']}" for e in exc.errors()
             )
             return f"Invalid input for {name}: {problems}"
+        except ValueError as exc:  # MCP tools: checked against the tool's JSON Schema
+            return f"Invalid input for {name}: {str(exc)[:500]}"
 
     def _number(self, evidence: list[dict[str, Any]]) -> str:
         text = _passages(evidence, self.passage_counter + 1)

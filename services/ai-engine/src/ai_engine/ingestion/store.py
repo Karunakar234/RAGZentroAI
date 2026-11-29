@@ -95,7 +95,7 @@ KB_COLUMNS = """kb.id, kb.name, kb.description, kb.embedding_model, kb.embedding
 
 DOC_COLUMNS = """d.id, d.knowledge_base_id, d.title, d.source_uri, d.mime_type, d.content_sha256, d.version, d.status,
     d.size_bytes, d.chunk_count, d.indexed_at, d.error_code, d.error_message, d.created_at, d.updated_at,
-    d.graph_status, d.graph_chunks_failed, d.media,
+    d.graph_status, d.graph_chunks_failed, d.media, d.connector_id,
     j.id AS job_id, j.status AS job_status, j.stage AS job_stage, j.progress AS job_progress,
     j.attempts AS job_attempts, j.max_attempts AS job_max_attempts, j.run_after AS job_run_after"""
 
@@ -242,13 +242,15 @@ class IngestionStore:
         storage_key_for: Any,
         max_attempts: int,
         correlation_id: str,
+        source_uri: str | None = None,
+        connector_id: UUID | None = None,
     ) -> tuple[str, dict[str, Any], str | None]:
         """Create a document (or a new version of an existing one) plus a queued job, atomically.
 
         Returns (outcome, document, storage_key) where outcome is "created", "new_version" or
         "duplicate". For "duplicate" nothing is written and storage_key is None.
         """
-        source_uri = f"upload://{filename}"
+        source_uri = source_uri or f"upload://{filename}"  # connectors pass the item's URL or path (v0.12)
         async with self.db.tenant(org) as conn:
             cur = await conn.execute(
                 f"SELECT {DOC_COLUMNS} FROM {DOC_FROM} WHERE d.knowledge_base_id = %s AND d.content_sha256 = %s",  # noqa: S608
@@ -267,9 +269,10 @@ class IngestionStore:
             if existing is None:
                 cur = await conn.execute(
                     """INSERT INTO documents (organization_id, knowledge_base_id, title, source_uri, mime_type,
-                         content_sha256, size_bytes, status) VALUES (%s, %s, %s, %s, %s, %s, %s, 'pending')
+                         content_sha256, size_bytes, status, connector_id)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s, 'pending', %s)
                        RETURNING id, version""",
-                    (org, kb_id, filename, source_uri, mime, sha256, size),
+                    (org, kb_id, filename, source_uri, mime, sha256, size, connector_id),
                 )
                 row = await cur.fetchone()
                 assert row is not None

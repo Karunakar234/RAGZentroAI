@@ -22,6 +22,10 @@ from ai_engine.agents.runner import AgentService
 from ai_engine.agents.store import AgentStore
 from ai_engine.agents.tools import Tool
 from ai_engine.config import Settings, get_settings
+from ai_engine.connectors.api import ConnectorContext, build_connector_router
+from ai_engine.connectors.folder import parse_roots
+from ai_engine.connectors.store import ConnectorStore
+from ai_engine.connectors.sync import SyncService
 from ai_engine.corrective.web import SearxngSearch
 from ai_engine.data.api import DataContext, build_data_router
 from ai_engine.data.store import DataStore
@@ -43,6 +47,10 @@ from ai_engine.llm.secrets import SecretBox
 from ai_engine.llm.service import ModelService
 from ai_engine.llm.stores import PgProviderStore, PgUsageSink, ProviderStore, UsageSink
 from ai_engine.llm.url_guard import Resolver, system_resolver
+from ai_engine.mcp.api import McpContext, build_mcp_admin_router
+from ai_engine.mcp.server import build_mcp_router
+from ai_engine.mcp.service import McpService, parse_stdio_servers
+from ai_engine.mcp.store import McpStore
 from ai_engine.observability import CorrelationIdMiddleware, configure_logging
 from ai_engine.rag.api import RagContext, build_rag_router
 from ai_engine.rag.service import RagService
@@ -140,6 +148,8 @@ def create_app(
             app.state.agents = None
             app.state.graph = None
             app.state.data = None
+            app.state.mcp = None
+            app.state.connectors = None
             if db is not None:
                 ingestion_store = IngestionStore(db)
                 graph_store = GraphStore(db)
@@ -197,6 +207,34 @@ def create_app(
                     allow_private=allow_private,
                     resolver=resolver,
                 )
+                mcp_store = McpStore(db)
+                mcp_service = McpService(
+                    mcp_store,
+                    box,
+                    llm_client,
+                    resolver,
+                    allow_private,
+                    parse_stdio_servers(settings.mcp_stdio_servers),
+                    timeout=settings.mcp_tool_timeout_seconds,
+                    max_tools=settings.mcp_max_tools_per_run,
+                )
+                app.state.mcp = McpContext(mcp_store, mcp_service)
+                connector_store = ConnectorStore(db)
+                sync_service = SyncService(
+                    connector_store,
+                    app.state.ingestion,
+                    box,
+                    # tests inject one client for every outbound call; otherwise connectors get their own
+                    http_client or await stack.enter_async_context(httpx.AsyncClient(timeout=30)),
+                    resolver,
+                    allow_private,
+                    folder_roots=parse_roots(settings.connector_folder_roots),
+                    github_api_url=settings.github_api_url,
+                    max_items=settings.connector_max_items,
+                    max_item_bytes=settings.connector_max_item_mb * 1_048_576,
+                )
+                stack.push_async_callback(sync_service.stop)
+                app.state.connectors = ConnectorContext(connector_store, sync_service, ingestion_store)
                 conversations = ConversationStore(db)
                 web = (
                     SearxngSearch(settings.web_search_url, llm_client, resolver, allow_private)
@@ -229,6 +267,7 @@ def create_app(
                         web=web,
                         extra_tools=agent_tools,
                         data=data_store,
+                        mcp=mcp_service,
                     ),
                     store=agent_store,
                     ingestion=ingestion_store,
@@ -312,6 +351,9 @@ def create_app(
     app.include_router(build_agent_router(require_internal_token))
     app.include_router(build_graph_router(require_internal_token))
     app.include_router(build_data_router(require_internal_token))
+    app.include_router(build_mcp_admin_router(require_internal_token))
+    app.include_router(build_mcp_router(require_internal_token))
+    app.include_router(build_connector_router(require_internal_token))
     return app
 
 

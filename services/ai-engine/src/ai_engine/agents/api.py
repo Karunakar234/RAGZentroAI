@@ -48,6 +48,7 @@ class RunIn(BaseModel):
     max_tokens: int | None = Field(default=1024, ge=1, le=8192)
     context_budget_tokens: int = Field(default=3000, ge=300, le=32_000)
     web_search: bool = False  # also needs RAGZ_WEB_SEARCH_URL on the server
+    mcp: bool = True  # offer the organization's enabled MCP tools (v0.12)
     stream: bool = True
 
     @field_validator("model")
@@ -121,6 +122,7 @@ def build_agent_router(require_token: Any) -> APIRouter:
             max_tokens=body.max_tokens,
             context_budget_tokens=body.context_budget_tokens,
             web_search=body.web_search,
+            mcp=body.mcp,
         )
         events = c.service.start(
             org, kb, body.question, body.model, body.budgets, options, correlation_id_var.get()

@@ -58,6 +58,19 @@ class Settings(BaseSettings):
     # ---- corrective RAG (v0.7)
     web_search_url: str | None = None  # SearXNG base URL; web fallback stays off when unset
 
+    # ---- connectors & MCP (v0.12)
+    # Local (stdio) MCP servers tenants may enable, chosen by key. JSON, set by the OPERATOR only, e.g.
+    # {"files": {"command": ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/srv/share"],
+    #            "description": "Shared drive (read)", "env": {}}}
+    mcp_stdio_servers: str | None = None
+    mcp_tool_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
+    mcp_max_tools_per_run: int = Field(default=40, ge=0, le=200)
+    # Folders the "folder" connector may read (JSON list of absolute paths); off when unset.
+    connector_folder_roots: str | None = None
+    github_api_url: str = "https://api.github.com"
+    connector_max_items: int = Field(default=500, ge=1, le=10_000)
+    connector_max_item_mb: int = Field(default=10, ge=1, le=50)
+
     health_check_timeout_seconds: float = Field(default=2.0, gt=0, le=30)
     llm_connect_timeout_seconds: float = Field(default=5.0, gt=0, le=60)
     llm_read_timeout_seconds: float = Field(default=120.0, gt=0, le=900)
@@ -66,7 +79,14 @@ class Settings(BaseSettings):
     model_list_cache_seconds: float = Field(default=60.0, ge=0, le=3600)
 
     @field_validator(
-        "internal_api_token", "secrets_key", "web_search_url", "neo4j_url", "neo4j_password", mode="before"
+        "internal_api_token",
+        "secrets_key",
+        "web_search_url",
+        "neo4j_url",
+        "neo4j_password",
+        "mcp_stdio_servers",
+        "connector_folder_roots",
+        mode="before",
     )
     @classmethod
     def _blank_is_unset(cls, v: object) -> object:
