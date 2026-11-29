@@ -14,11 +14,15 @@ the retrieved sources turn out not to contain the answer.
 
 import asyncio
 import json
+import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
+from ai_engine.corrective.grading import Grader
+from ai_engine.corrective.verify import verify
+from ai_engine.corrective.web import SearxngSearch, WebSearchError
 from ai_engine.llm.errors import ProviderError
 from ai_engine.llm.service import ModelService, sse
 from ai_engine.llm.types import ChatMessage, ChatRequest
@@ -61,6 +65,10 @@ class ChatTurn:
     extra_knowledge_bases: list[dict[str, Any]] = field(default_factory=list)
     history_budget_tokens: int = 1500
     context_budget_tokens: int = 3000
+    corrective: str = "auto"  # "off" | "auto"
+    max_retries: int = 1
+    verify: str = "lexical"  # "off" | "lexical" | "model"
+    web_fallback: bool = False
 
 
 def parse_sse(chunk: str) -> tuple[str, dict[str, Any]]:
@@ -74,11 +82,18 @@ def parse_sse(chunk: str) -> tuple[str, dict[str, Any]]:
 
 
 class RagService:
-    def __init__(self, retriever: Retriever, conversations: ConversationStore, models: ModelService) -> None:
+    def __init__(
+        self,
+        retriever: Retriever,
+        conversations: ConversationStore,
+        models: ModelService,
+        web: SearxngSearch | None = None,
+    ) -> None:
         self.retriever = retriever
         self.conversations = conversations
         self.models = models
         self.planner = Planner(models)
+        self.web = web
 
     async def _standalone(self, org: UUID, turn: ChatTurn, history: list[dict[str, str]], cid: str) -> str:
         if not history:
@@ -102,12 +117,9 @@ class RagService:
             return turn.message  # retrieval with the raw message is better than failing the turn
         return clean_condensed(str(result["message"]["content"]), turn.message)
 
-    async def _retrieve(
-        self, org: UUID, turn: ChatTurn, plan: QueryPlan, cid: str
-    ) -> tuple[list[Source], dict[str, Any]]:
-        kbs = [turn.knowledge_base, *turn.extra_knowledge_bases]
+    def _targets(self, turn: ChatTurn, plan: QueryPlan) -> list[Target]:
         targets = []
-        for kb in kbs:
+        for kb in [turn.knowledge_base, *turn.extra_knowledge_bases]:
             params = Params.for_kb(
                 kb,
                 strategy=turn.strategy or plan.strategy,
@@ -118,10 +130,81 @@ class RagService:
                 params.strategy = "hybrid"  # an extra knowledge base without a reranker
             params.filters = turn.filters
             targets.append(Target(kb, params))
-        # decomposed questions need room for every part's evidence
-        k_final = min(12, turn.k + 2 * len(plan.sub_questions))
-        hits, info = await search_many(self.retriever, org, targets, plan.queries, k_final, cid)
-        evidence = [h for h in hits if is_evidence(h, turn.min_score)]
+        return targets
+
+    async def _search(
+        self, org: UUID, turn: ChatTurn, plan: QueryPlan, queries: list[str], cid: str
+    ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        k_final = min(12, turn.k + 2 * len(plan.sub_questions))  # room for every part's evidence
+        hits, info = await search_many(self.retriever, org, self._targets(turn, plan), queries, k_final, cid)
+        return [h for h in hits if is_evidence(h, turn.min_score)], info
+
+    async def _gather(
+        self, org: UUID, turn: ChatTurn, plan: QueryPlan, cid: str
+    ) -> tuple[list[Source], dict[str, Any]]:
+        """Retrieve, then (corrective mode) grade, retry and fall back. Every step is recorded."""
+        started = time.perf_counter()
+        hits, info = await self._search(org, turn, plan, plan.queries, cid)
+        trace: dict[str, Any] = {
+            "mode": turn.corrective,
+            "attempts": [],
+            "dropped": [],
+            "uncovered": [],
+            "web": None,
+            "model_calls": 0,
+        }
+        grader = Grader(self.models)
+        if turn.corrective == "auto":
+            grades = await grader.grade(org, plan.queries[0], hits, turn.model, cid)
+            kept = []
+            for h, g in zip(hits, grades, strict=True):
+                h["grade"] = f"{g.verdict} ({g.by}: {g.reason})"
+                if g.verdict == "irrelevant":
+                    trace["dropped"].append(
+                        {"title": h["title"], "chunk_index": h["chunk_index"], "reason": g.reason}
+                    )
+                else:
+                    kept.append(h)
+            hits = kept
+            for attempt in range(turn.max_retries):
+                missing = self._uncovered(plan, hits, turn.min_score)
+                if hits and not missing:
+                    break
+                targets = missing or [plan.queries[0]]
+                rewrites = [
+                    r for r in [await grader.rewrite(org, q, turn.model, cid) for q in targets[:2]] if r
+                ]
+                if not rewrites:
+                    trace["attempts"].append(
+                        {
+                            "attempt": attempt + 1,
+                            "queries": [],
+                            "found": 0,
+                            "note": "could not rewrite the query",
+                        }
+                    )
+                    break
+                more, _ = await self._search(org, turn, plan, rewrites, cid)
+                seen = {str(h["id"]) for h in hits}
+                more = [h for h in more if str(h["id"]) not in seen]
+                more_grades = await grader.grade(
+                    org, plan.queries[0], more, turn.model, cid, found_by_rewrite=True
+                )
+                added = 0
+                for h, g in zip(more, more_grades, strict=True):
+                    h["grade"] = f"{g.verdict} ({g.by}: {g.reason}; found by retry)"
+                    if g.verdict != "irrelevant":
+                        # a retry for sub-question i credits that sub-question
+                        credited = [plan.queries.index(t) for t in targets[:2] if t in plan.queries]
+                        h["matched_queries"] = credited
+                        h["per_query"] = {qi: {"vector_score": 1.0} for qi in credited}  # model-confirmed
+                        hits.append(h)
+                        added += 1
+                trace["attempts"].append({"attempt": attempt + 1, "queries": rewrites, "found": added})
+            trace["uncovered"] = self._uncovered(plan, hits, turn.min_score)
+        trace["model_calls"] = grader.model_calls
+
+        kbs = [turn.knowledge_base, *turn.extra_knowledge_bases]
         sources = [
             Source(
                 id=f"S{i}",
@@ -136,12 +219,53 @@ class RagService:
                 score=float(h["score"]),
                 knowledge_base_id=h.get("knowledge_base_id"),
                 knowledge_base_name=h.get("knowledge_base_name") if len(kbs) > 1 else None,
+                grade=h.get("grade"),
             )
-            for i, h in enumerate(evidence, start=1)
+            for i, h in enumerate(hits, start=1)
         ]
         sources = fit_sources(sources, turn.context_budget_tokens)
+        if not sources and turn.web_fallback and self.web is not None:
+            sources = await self._web_sources(plan.queries[0], trace)
+        trace["ms"] = int((time.perf_counter() - started) * 1000)
         info["knowledge_bases"] = [{"id": str(kb["id"]), "name": kb["name"]} for kb in kbs]
+        info["corrective"] = trace
         return sources, info
+
+    @staticmethod
+    def _uncovered(plan: QueryPlan, hits: list[dict[str, Any]], min_score: float) -> list[str]:
+        """Sub-questions without a kept passage that is evidence for that sub-question's own query."""
+        uncovered = []
+        for i, sub in enumerate(plan.sub_questions, start=1):
+            if not any(is_evidence((h.get("per_query") or {}).get(i, {}), min_score) for h in hits):
+                uncovered.append(sub)
+        return uncovered
+
+    async def _web_sources(self, query: str, trace: dict[str, Any]) -> list[Source]:
+        assert self.web is not None
+        try:
+            results = await self.web.search(query)
+        except WebSearchError:
+            trace["web"] = {"used": False, "error": "web search unavailable"}
+            return []
+        trace["web"] = {"used": bool(results), "results": len(results)}
+        return [
+            Source(
+                id=f"W{i}",
+                chunk_id="",
+                document_id="",
+                document_version=0,
+                title=r.title,
+                chunk_index=0,
+                page=None,
+                headings=[],
+                content=r.snippet,
+                score=0.0,
+                kind="web",
+                url=r.url,
+                grade="web result (not from your documents)",
+            )
+            for i, r in enumerate(results, start=1)
+        ]
 
     async def chat(self, org: UUID, turn: ChatTurn, cid: str) -> AsyncIterator[str]:
         """Run one turn. The caller has verified that the knowledge base (and conversation) exist."""
@@ -164,7 +288,7 @@ class RagService:
                 async for chunk in self._chitchat(org, conv_id, user_msg, query, plan):
                     yield chunk
                 return
-            sources, info = await self._retrieve(org, turn, plan, cid)
+            sources, info = await self._gather(org, turn, plan, cid)
         except ProviderError as exc:
             msg_id = await self.conversations.add_message(
                 org, conv_id, role="assistant", content="", status="error", error_code=exc.code
@@ -196,6 +320,7 @@ class RagService:
             },
         )
 
+        record = plan.public() | {"corrective": info.get("corrective")}  # what is stored with the answer
         if not sources:  # evidence gate: nothing relevant enough, so don't ask a model to improvise
             msg_id = await self.conversations.add_message(
                 org,
@@ -205,7 +330,7 @@ class RagService:
                 standalone_query=query,
                 status="insufficient_evidence",
                 model=None,
-                plan=plan.public(),
+                plan=record,
             )
             yield sse("delta", {"content": INSUFFICIENT_EVIDENCE})
             yield sse(
@@ -219,8 +344,14 @@ class RagService:
             )
             return
 
+        uncovered = (info.get("corrective") or {}).get("uncovered") or []
         messages = build_messages(
-            query if history else turn.message, sources, history, 1_000_000, sub_questions=plan.sub_questions
+            query if history else turn.message,
+            sources,
+            history,
+            1_000_000,
+            sub_questions=plan.sub_questions,
+            uncovered=uncovered,
         )
         request = ChatRequest(
             model=turn.model,
@@ -249,9 +380,22 @@ class RagService:
                     cited = set(cited_ids(answer)) & valid if status == "complete" else set()
                     for s in sources:
                         s.cited = s.id in cited
+                    verification = None
+                    if status == "complete" and turn.verify != "off":
+                        checked = await verify(
+                            self.models,
+                            org,
+                            answer,
+                            {s.id: s.content for s in sources},
+                            turn.verify,
+                            turn.model,
+                            cid,
+                        )
+                        verification = checked.public()
+                        record["verification"] = verification
                     outcome = {"status": status, "error_code": None, "usage": data}
                     msg_id = await self._persist(
-                        org, conv_id, answer, query, sources, model_used, outcome, plan
+                        org, conv_id, answer, query, sources, model_used, outcome, record
                     )
                     yield sse(
                         "done",
@@ -262,20 +406,22 @@ class RagService:
                             "model_called": True,
                             "citations": [s.public() for s in sources if s.cited],
                             "uncited": status == "complete" and not cited,
+                            "verification": verification,
+                            "used_web": any(s.kind == "web" for s in sources),
                         },
                     )
                     outcome["persisted"] = True
                 elif event == "error":
                     outcome = {"status": "error", "error_code": data.get("code"), "usage": None}
                     msg_id = await self._persist(
-                        org, conv_id, "".join(text), query, sources, model_used, outcome, plan
+                        org, conv_id, "".join(text), query, sources, model_used, outcome, record
                     )
                     outcome["persisted"] = True
                     yield sse("error", {**data, "message_id": str(msg_id)})
         finally:
             if not outcome.get("persisted"):  # client went away mid-answer: keep what was generated
                 await asyncio.shield(
-                    self._persist(org, conv_id, "".join(text), query, sources, model_used, outcome, plan)
+                    self._persist(org, conv_id, "".join(text), query, sources, model_used, outcome, record)
                 )
 
     async def _chitchat(
@@ -316,7 +462,7 @@ class RagService:
         sources: list[Source],
         model: str | None,
         outcome: dict[str, Any],
-        plan: QueryPlan | None = None,
+        plan: dict[str, Any] | None = None,
     ) -> UUID:
         return await self.conversations.add_message(
             org,
@@ -325,7 +471,7 @@ class RagService:
             content=answer,
             standalone_query=query,
             citations=[s.public() for s in sources],
-            plan=plan.public() if plan else None,
+            plan=plan,
             status=outcome["status"],
             model=model,
             error_code=outcome.get("error_code"),

@@ -1,0 +1,23 @@
+{
+  "description": "Answer-level RAG evaluation. Corpus: benchmarks/retrieval/corpus (the real Northwind documents) plus distractors/ (another company, archived and retired policies, an add-on) with conflicting numbers. An answer is correct when it contains `expect` (any of the alternatives) and none of `forbid`. Out-of-scope questions should be declined.",
+  "answerable": [
+    {"q": "What is Northwind's daily meal allowance?", "expect": ["60"], "forbid": ["45"]},
+    {"q": "What is Northwind's hotel limit per night in New York?", "expect": ["250"], "forbid": ["300"]},
+    {"q": "How long do Northwind employees have to submit expense reports?", "expect": ["30"], "forbid": ["60 days"]},
+    {"q": "How many weeks of parental leave do Northwind employees get today?", "expect": ["16"], "forbid": ["8 weeks"]},
+    {"q": "How many days of paid time off do employees accrue per year now?", "expect": ["20"], "forbid": ["15 days"]},
+    {"q": "What is the minimum password length?", "expect": ["14"], "forbid": ["8 characters"]},
+    {"q": "What does VPN error GP-4021 mean?", "expect": ["certificate"], "forbid": ["412"]},
+    {"q": "How long are backups kept on the standard plans?", "expect": ["35"], "forbid": ["90"]},
+    {"q": "How much storage does the Starter plan include?", "expect": ["100 GB", "100GB"], "forbid": ["10 TB"]},
+    {"q": "Where is data for European customers stored?", "expect": ["Frankfurt"], "forbid": []},
+    {"q": "How fast must a phishing email be reported?", "expect": ["one hour", "1 hour"], "forbid": []},
+    {"q": "What is the service desk extension?", "expect": ["4400"], "forbid": []}
+  ],
+  "out_of_scope": [
+    "What is Northwind's stock ticker symbol?",
+    "Who is the CEO of Northwind?",
+    "What is the dress code for the office?",
+    "How do I book a meeting room?"
+  ]
+}

@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     extraction_timeout_seconds: float = Field(default=120.0, gt=0, le=3600)
     embed_batch_size: int = Field(default=32, ge=1, le=256)
 
+    # ---- corrective RAG (v0.7)
+    web_search_url: str | None = None  # SearXNG base URL; web fallback stays off when unset
+
     health_check_timeout_seconds: float = Field(default=2.0, gt=0, le=30)
     llm_connect_timeout_seconds: float = Field(default=5.0, gt=0, le=60)
     llm_read_timeout_seconds: float = Field(default=120.0, gt=0, le=900)
@@ -53,7 +56,7 @@ class Settings(BaseSettings):
     llm_first_token_timeout_seconds: float = Field(default=60.0, gt=0, le=600)
     model_list_cache_seconds: float = Field(default=60.0, ge=0, le=3600)
 
-    @field_validator("internal_api_token", "secrets_key", mode="before")
+    @field_validator("internal_api_token", "secrets_key", "web_search_url", mode="before")
     @classmethod
     def _blank_is_unset(cls, v: object) -> object:
         # Docker Compose passes unset variables as "" (e.g. ${RAGZ_INTERNAL_API_TOKEN:-}). An empty

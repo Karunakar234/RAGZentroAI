@@ -162,6 +162,10 @@ async def search_many(
             h["knowledge_base_id"] = str(t.kb["id"])
             h["knowledge_base_name"] = t.kb["name"]
             h["matched_queries"] = [qi]
+            # evidence as measured for THIS query (fusion keeps only the best values across queries)
+            h["per_query"] = {
+                qi: {"vector_score": h.get("vector_score"), "keyword_coverage": h.get("keyword_coverage")}
+            }
     hits = results[0].hits if len(jobs) == 1 else fuse_lists([r.hits for r in results], k)
     stage_totals: dict[str, int] = {}
     for r in results:

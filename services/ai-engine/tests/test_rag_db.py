@@ -53,6 +53,15 @@ class ScriptedModel:
         self.reply: Reply = lambda body: "Refunds must be requested within thirty days [S1]."
         self.condense: Reply = lambda body: "How long do I have to request a refund?"
         self.planner: Reply = lambda body: '{"sub_questions": [], "rewrites": []}'
+        # corrective steps: by default the grader accepts everything, the rewriter echoes the question
+        # (which means "no different query"), and the verifier accepts every claim
+        self.grader: Reply = lambda body: json.dumps(
+            {"relevant": [True] * body["messages"][1]["content"].count("<passage n=")}
+        )
+        self.rewriter: Reply = lambda body: body["messages"][1]["content"]
+        self.verifier: Reply = lambda body: json.dumps(
+            {"supported": [True] * body["messages"][1]["content"].count("<claim n=")}
+        )
         self.chats: list[dict[str, Any]] = []
         self.fail_chat = False
         self.fail_planner = False
@@ -71,6 +80,12 @@ class ScriptedModel:
             text = self.condense(body)
         elif system.startswith("You prepare search queries"):
             text = self.planner(body)
+        elif system.startswith("You check search results"):
+            text = self.grader(body)
+        elif system.startswith("A document search for the user's question found no useful passages"):
+            text = self.rewriter(body)
+        elif system.startswith("You check an answer against its sources"):
+            text = self.verifier(body)
         else:
             text = self.reply(body)
         if not body.get("stream"):
@@ -103,9 +118,10 @@ class ScriptedModel:
         return httpx.Response(200, content="\n".join(lines) + "\n")
 
     def answer_prompts(self) -> list[dict[str, Any]]:
-        return [
-            c for c in self.chats if not c["messages"][0]["content"].startswith(("Rewrite", "You prepare"))
-        ]
+        return [c for c in self.chats if c["messages"][0]["content"].startswith("You are RAGZentro")]
+
+    def calls(self, prefix: str) -> list[dict[str, Any]]:
+        return [c for c in self.chats if c["messages"][0]["content"].startswith(prefix)]
 
     def planner_calls(self) -> list[dict[str, Any]]:
         return [c for c in self.chats if c["messages"][0]["content"].startswith("You prepare")]
@@ -148,7 +164,7 @@ def by_name(evts: list[tuple[str, dict[str, Any]]], name: str) -> dict[str, Any]
     return next(d for e, d in evts if e == name)
 
 
-def make_rag_env(tmp_path: Path, model: "ScriptedModel | None" = None) -> Iterator[RagEnv]:
+def make_rag_env(tmp_path: Path, model: "ScriptedModel | None" = None, **overrides: Any) -> Iterator[RagEnv]:
     assert DB_URL
     settings = Settings(
         environment="test",
@@ -159,6 +175,7 @@ def make_rag_env(tmp_path: Path, model: "ScriptedModel | None" = None) -> Iterat
         storage_dir=str(tmp_path / "storage"),
         ingestion_workers=0,
         ingestion_backoff_seconds=0,
+        **overrides,
     )
     model = model or ScriptedModel()
     client = httpx.AsyncClient(transport=router({"ollama.local": model, **getattr(model, "extra_hosts", {})}))
@@ -209,7 +226,7 @@ def test_grounded_answer_streams_with_citations_and_is_persisted(env: RagEnv) ->
 
 def test_evidence_gate_skips_the_model_when_nothing_relevant_is_found(env: RagEnv) -> None:
     kb = env.setup_kb()
-    status, evts = env.ask(kb["id"], "Who painted the Mona Lisa?")
+    status, evts = env.ask(kb["id"], "Who painted the Mona Lisa?", corrective="off")
     assert status == 200 and [e for e, _ in evts] == ["retrieval", "delta", "done"]
     assert by_name(evts, "retrieval")["sources"] == []
     done = by_name(evts, "done")

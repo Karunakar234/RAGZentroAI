@@ -67,7 +67,9 @@ ignore = ["S101"]  # assert is fine in tests
 "src/ai_engine/retrieval/store.py" = ["E501"]  # SQL
 "src/ai_engine/retrieval/rerank.py" = ["E501"]  # prompt text
 "src/ai_engine/routing/planner.py" = ["E501"]  # prompt text
-"src/ai_engine/routing/rules.py" = ["E501"]  # regular expressions  # prompt text reads better unwrapped  # long SQL literals read better unwrapped
+"src/ai_engine/routing/rules.py" = ["E501"]  # regular expressions
+"src/ai_engine/corrective/grading.py" = ["E501"]  # prompt text
+"src/ai_engine/corrective/verify.py" = ["E501"]  # prompt text  # prompt text reads better unwrapped  # long SQL literals read better unwrapped
 
 [tool.mypy]
 strict = true

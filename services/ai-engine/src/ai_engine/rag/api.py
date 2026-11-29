@@ -53,6 +53,11 @@ class ChatIn(BaseModel):
     )  # extra knowledge bases to search
     history_budget_tokens: int = Field(default=1500, ge=0, le=16_000)
     context_budget_tokens: int = Field(default=3000, ge=300, le=32_000)
+    # v0.7 corrective RAG
+    corrective: Literal["off", "auto"] = "auto"
+    max_retries: int = Field(default=1, ge=0, le=2)
+    verify: Literal["off", "lexical", "model"] = "lexical"
+    web_fallback: bool = False  # also needs RAGZ_WEB_SEARCH_URL on the server
 
     @field_validator("model")
     @classmethod
@@ -111,6 +116,10 @@ def build_rag_router(require_token: Any) -> APIRouter:
             extra_knowledge_bases=extra,
             history_budget_tokens=body.history_budget_tokens,
             context_budget_tokens=body.context_budget_tokens,
+            corrective=body.corrective,
+            max_retries=body.max_retries,
+            verify=body.verify,
+            web_fallback=body.web_fallback,
         )
         if (body.strategy or kb["retrieval_strategy"]) == "hybrid_rerank" and not kb["rerank_model"]:
             return problem(

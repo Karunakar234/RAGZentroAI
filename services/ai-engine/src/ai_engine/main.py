@@ -18,6 +18,7 @@ from pydantic import BaseModel
 
 from ai_engine import __version__
 from ai_engine.config import Settings, get_settings
+from ai_engine.corrective.web import SearxngSearch
 from ai_engine.db import Database
 from ai_engine.health import CheckResult, HealthCheck, database_check, ollama_check, run_checks
 from ai_engine.ingestion.api import IngestionContext, build_ingestion_router
@@ -147,7 +148,14 @@ def create_app(
                 )
                 conversations = ConversationStore(db)
                 app.state.rag = RagContext(
-                    service=RagService(retriever, conversations, app.state.llm.service),
+                    service=RagService(
+                        retriever,
+                        conversations,
+                        app.state.llm.service,
+                        web=SearxngSearch(settings.web_search_url, llm_client, resolver, allow_private)
+                        if settings.web_search_url
+                        else None,
+                    ),
                     conversations=conversations,
                     ingestion=ingestion_store,
                 )

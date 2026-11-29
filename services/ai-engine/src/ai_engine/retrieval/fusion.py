@@ -67,7 +67,15 @@ def fuse_lists(lists: list[list[dict[str, Any]]], limit: int) -> list[dict[str, 
                     if hit.get(f) is not None and (row.get(f) is None or hit[f] > row[f]):
                         row[f] = hit[f]
             row["multi_score"] += 1 / (RRF_K + rank)
-            row["matched_queries"].append(li)
+            # lists may come from several knowledge bases per query: record query indexes, not list indexes
+            for qi in hit.get("matched_queries") or [li]:
+                if qi not in row["matched_queries"]:
+                    row["matched_queries"].append(qi)
+            if "per_query" in hit:
+                row.setdefault("per_query_merged", {}).update(hit["per_query"])
+    for row in merged.values():
+        if "per_query_merged" in row:
+            row["per_query"] = row.pop("per_query_merged")
     ranked = sorted(merged.values(), key=lambda r: -r["multi_score"])
     for r in ranked:
         r["score"] = round(r["multi_score"], 6)
