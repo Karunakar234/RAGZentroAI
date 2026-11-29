@@ -46,7 +46,7 @@ public class KnowledgeController {
         this.proxy = proxy;
     }
 
-    private static UUID uuid(String value, String what) {
+    static UUID uuid(String value, String what) {
         try {
             UUID id = UUID.fromString(value);
             if (!id.toString().equalsIgnoreCase(value)) {  // UUID.fromString accepts some non-canonical forms

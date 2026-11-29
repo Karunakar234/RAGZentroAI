@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 /** Problem-detail responses shared by the controllers that proxy to the ai-engine. */
-@RestControllerAdvice(assignableTypes = {AiController.class, KnowledgeController.class})
+@RestControllerAdvice(assignableTypes = {AiController.class, KnowledgeController.class, ChatController.class})
 class AiExceptionHandler {
 
     @ExceptionHandler(AiController.BadRequest.class)
