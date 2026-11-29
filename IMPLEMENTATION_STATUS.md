@@ -117,13 +117,14 @@ Monorepo, Next.js / Spring Boot / FastAPI services, PostgreSQL + pgvector, RLS t
 | vector | 1.00 | 1.00 | 1.00 | 1.000 | 1.000 | 1.000 |
 | keyword | 0.85 | 1.00 | 1.00 | 0.925 | 1.000 | 0.864 |
 | hybrid | 1.00 | 1.00 | 1.00 | 1.000 | 1.000 | 1.000 |
-| hybrid + rerank (judge `qwen3:0.6b`) | 0.70 | 1.00 | 1.00 | 0.842 | 0.815 | 0.864 (3 of 20 judge replies unparseable) |
+| hybrid + rerank (judge `qwen3:0.6b`), run 1 | 0.70 | 1.00 | 1.00 | 0.842 | 0.815 | 0.864 (3 of 20 judge replies unparseable) |
+| hybrid + rerank (judge `qwen3:0.6b`), run 2 | 0.80 | 1.00 | 1.00 | 0.900 | 0.889 | 0.909 (1 of 20 unparseable) |
 
 **What this shows, and what it doesn't:**
 - The set is too small and too easy to show hybrid's advantage: vector search is already perfect on it.
 - Hybrid matched the best single strategy and did not lose anything.
 - Keyword search alone is weaker on paraphrases, as expected.
-- A 0.6B chat-model judge **hurts** ranking, so reranking stays opt-in (ADR-020).
+- A 0.6B chat-model judge **hurts** ranking, and its effect varies from run to run (MRR 0.842 and 0.900 in two CI runs), so reranking stays opt-in (ADR-020).
 - A harder, larger set (many similar chunks, exact identifiers, multilingual) is needed to tune the weights. It is tracked for the v0.17 evaluation studio.
 
 **v0.5 acceptance criteria:**

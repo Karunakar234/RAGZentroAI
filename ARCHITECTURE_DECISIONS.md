@@ -124,4 +124,4 @@ Next.js 16.4.6 · React 19.3 · Tailwind 4.3 · TanStack Query 5.108 · Spring B
 - Reranking reorders only the top candidates (10 by default). On any error the merged order is returned along with `rerank_error`.
 - No reranker dependency is bundled. A cross-encoder runtime such as sentence-transformers or ONNX would add a large dependency, and the CI measurement shows no benefit on the current evaluation set.
 **Consequences:**
-- Quality depends on the configured model. Measured in CI, a 0.6B chat-model judge made ranking **worse** (MRR 0.842 against 1.000 for hybrid) and produced unparseable output on 3 of 20 queries. The UI therefore leaves reranking off by default, and the docs recommend a real cross-encoder or a capable chat model.
+- Quality depends on the configured model. Measured in CI, a 0.6B chat-model judge made ranking **worse** (MRR 0.842 and 0.900 in two CI runs, against 1.000 for hybrid), with unparseable output on 3 and 1 of 20 queries. The UI therefore leaves reranking off by default, and the docs recommend a real cross-encoder or a capable chat model.

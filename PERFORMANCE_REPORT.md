@@ -24,7 +24,7 @@ _Version 0.5.0 · 2026-11-28 · Sandbox: Linux x86_64, 16 vCPU, 7 GB RAM. Loopba
 **Not measured:** larger corpora (≥ 1M chunks), concurrency, and how embedding latency adds to the hybrid total with real models.
 
 ## v0.5 retrieval quality (CI, real embeddings)
-See IMPLEMENTATION_STATUS (v0.5). In short: hybrid = vector = 1.000 MRR on the 20-question set, keyword 0.925, hybrid with a `qwen3:0.6b` judge 0.842. The set is too easy to separate the strategies, which is a tracked follow-up.
+See IMPLEMENTATION_STATUS (v0.5). In short: hybrid = vector = 1.000 MRR on the 20-question set, keyword 0.925, hybrid with a `qwen3:0.6b` judge 0.842 / 0.900 (two runs; the judge is not deterministic). The set is too easy to separate the strategies, which is a tracked follow-up.
 
 ## v0.4 measurements (RAG chat)
 | Measurement | Method | Result |

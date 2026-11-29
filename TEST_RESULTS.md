@@ -2,7 +2,7 @@
 
 _Updated: 2026-11-28 (v0.5.0) · Local: Linux sandbox, Python 3.13.18, Node 22.23.5, PostgreSQL 16.15 + pgvector 0.6.0, Google Chrome · CI: GitHub Actions ubuntu-latest, Temurin 21, pgvector/pgvector:pg16 (pgvector 0.8.7), Ollama (latest) with `qwen3:0.6b` + `all-minilm`._
 
-CI run [46215117585](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46215117585) on `feat/v0.5-hybrid`: **7/7 jobs green**, no flaky retries. Only results that actually ran are counted. (The final docs commit is re-verified by CI before merging.)
+CI runs [46215117585](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46215117585) and [46216224596](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46216224596) (after the PERF-001 fix) on `feat/v0.5-hybrid`: **7/7 jobs green** in both, no flaky retries. Counts below are from the second run, and are identical in both. Only results that actually ran are counted.
 
 | Suite | Where | Discovered | Executed | Passed | Failed | Skipped | Blocked | Coverage |
 |---|---|---|---|---|---|---|---|---|
