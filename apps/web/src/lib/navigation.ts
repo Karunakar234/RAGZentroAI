@@ -37,7 +37,7 @@ export const NAVIGATION: NavGroup[] = [
     item("Database Explorer", "/databases", Database, "v0.11"),
   ] },
   { title: "Agents & Workflows", items: [
-    item("Agent Builder", "/agents", Bot, "v0.8"),
+    item("Agent Runs", "/agents", Bot, "v0.8", true),
     item("Multi-Agent Workspace", "/multi-agent", Boxes, "v0.14"),
     item("Workflow Builder", "/workflows", Workflow, "v0.16"),
     item("Workflow Templates", "/workflow-templates", FolderKanban, "v0.16"),
@@ -52,7 +52,7 @@ export const NAVIGATION: NavGroup[] = [
   ] },
   { title: "Quality & Operations", items: [
     item("Evaluation Studio", "/evaluation", FlaskConical, "v0.17"),
-    item("Execution History", "/executions", History, "v0.8"),
+    item("Execution History", "/executions", History, "v0.14"),
     item("Monitoring", "/monitoring", Activity, "v0.19"),
     item("Cost & Tokens", "/costs", Coins, "v0.2", true),
   ] },
@@ -71,4 +71,4 @@ export const RELEASES = [
   "v0.11", "v0.12", "v0.13", "v0.14", "v0.15", "v0.16", "v0.17", "v0.18", "v0.19", "v1.0",
 ] as const;
 
-export const CURRENT_RELEASE = "v0.7";
+export const CURRENT_RELEASE = "v0.8";

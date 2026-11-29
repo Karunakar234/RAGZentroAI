@@ -649,6 +649,9 @@ def run_public(run: dict[str, Any]) -> dict[str, Any]:
         "budgets": run["budgets"],
         "usage": run["usage"],
         "answer": run["answer"],
+        "answer_status": None
+        if run["answer"] is None
+        else ("insufficient_evidence" if is_insufficient(run["answer"]) else "complete"),
         "citations": run["citations"],
         "verification": run["verification"],
         "created_at": run["created_at"].isoformat(),

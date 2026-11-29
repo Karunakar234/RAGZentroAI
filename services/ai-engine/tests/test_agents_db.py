@@ -146,6 +146,7 @@ def test_multi_step_run_answers_with_citations_and_stores_its_history(tmp_path: 
 
         stored = env.get(run["id"])
         assert [s["kind"] for s in stored["steps"]] == ["tool_call", "tool_call", "answer"]
+        assert stored["answer_status"] == "complete"
         assert stored["answer"] == ANSWER and stored["citations"] and stored["options"]["min_score"] == 0.15
         listed = env.c.get("/v1/agent-runs", params={"knowledge_base_id": kb["id"]}, headers=env.h).json()
         assert [r["id"] for r in listed["data"]] == [run["id"]]
