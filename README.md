@@ -6,7 +6,7 @@ RAGZentro AI is an open-source, local-first platform for retrieval-augmented gen
 
 [![CI](https://github.com/Karunakar234/RAGZentroAI/actions/workflows/ci.yml/badge.svg)](https://github.com/Karunakar234/RAGZentroAI/actions/workflows/ci.yml)
 
-> **Status: v0.4.0 — Conversational RAG with citations (verified).** Upload documents to a knowledge base, then ask questions in the AI Chat: answers stream from a local or cloud model, cite the exact passages they use (click a citation to see it), say so when the documents don't contain the answer, and understand follow-up questions. Built on v0.3's ingestion pipeline and v0.2's model gateway. Hybrid keyword + vector retrieval arrives in v0.5. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for what has been verified and [ROADMAP.md](ROADMAP.md) for what comes next.
+> **Status: v0.5.0 — Hybrid retrieval & reranking (verified).** Ask questions about your documents in the AI Chat. Answers cite the exact passages they use and say so when the documents don't cover the question. Retrieval combines keyword (full text, language-aware) and semantic search, with optional reranking and metadata filters, tunable per knowledge base. Built on the v0.3 ingestion pipeline and v0.2 model gateway. Query routing (rewrites, multi-query, sub-questions) arrives in v0.6. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) and [ROADMAP.md](ROADMAP.md).
 
 ## Architecture at a glance
 ```
@@ -46,7 +46,7 @@ curl -N http://localhost:8080/api/v1/chat/completions -H "Authorization: Bearer 
 curl http://localhost:8080/api/v1/knowledge-bases/$KB/documents?filename=guide.pdf -H "Authorization: Bearer $RAGZ_API_KEY" \
   -H "Content-Type: application/octet-stream" --data-binary @guide.pdf
 curl http://localhost:8080/api/v1/knowledge-bases/$KB/search -H "Authorization: Bearer $RAGZ_API_KEY" \
-  -H "Content-Type: application/json" -d '{"query":"refund policy","k":5}'
+  -H "Content-Type: application/json" -d '{"query":"refund policy","k":5,"strategy":"hybrid","filters":{"heading":"billing"}}'
 
 # Ask a question (Server-Sent Events; add "conversation_id" for follow-ups, "stream": false for JSON)
 curl -N http://localhost:8080/api/v1/knowledge-bases/$KB/chat -H "Authorization: Bearer $RAGZ_API_KEY" \

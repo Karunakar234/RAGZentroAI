@@ -81,9 +81,12 @@ class RetrievalStore:
             ORDER BY c.embedding::vector({dim}) <=> %s::vector({dim})
             LIMIT %s"""  # noqa: S608 - only a whitelisted integer and fixed fragments are interpolated
         async with self.db.tenant(org) as conn:
-            if filters.active():
-                # HNSW filters after the graph walk; widen the walk so filtered queries still fill k.
-                await conn.execute("SET LOCAL hnsw.ef_search = 400")
+            # The HNSW index is shared by every tenant and knowledge base with this dimension, and
+            # pgvector applies the tenant/KB/metadata conditions AFTER the graph walk. A walk of the
+            # default 40 candidates can therefore return fewer than `limit` rows (measured: 17 of 20
+            # with two equal-sized knowledge bases). Widen it: more with metadata filters.
+            ef = 400 if filters.active() else min(1000, max(100, limit * 10))
+            await conn.execute(f"SET LOCAL hnsw.ef_search = {int(ef)}")
             cur = await conn.execute(sql, (vec, kb_id, *params, vec, limit))
             return list(await cur.fetchall())
 

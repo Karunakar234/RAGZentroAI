@@ -1,6 +1,16 @@
 # Security Report
 
-_Version 0.4.0 · 2026-11-28_
+_Version 0.5.0 · 2026-11-28_
+
+## v0.5 review (hybrid retrieval)
+| Threat / finding | Control or status | Evidence |
+|---|---|---|
+| SQL injection through search text or filters | Query text is only ever a bind parameter; lexemes are quoted with `quote_literal` and lexemes containing quotes or backslashes are dropped; filters are parameterized; LIKE wildcards in the heading filter are escaped; dimensions and text-search configs are whitelisted before interpolation | unit (SQL builder) + integration (`%` heading returns nothing) |
+| Cross-tenant leakage via new search paths | Every query runs under RLS and is also restricted to one knowledge base; filters can only narrow | integration + `checks.sql` |
+| Judge-model prompt injection (passages telling the reranker "score 10") | Passages neutralized and declared untrusted; the judge can only reorder already-retrieved, already-authorized chunks | unit (`<passage>` breakout neutralized) |
+| Rerank API keys | Same encrypted provider store as v0.2; never returned or logged | v0.2 controls |
+| **REL-001 (Medium, reliability):** migrations that UPDATE tenant tables silently skip rows when Flyway's user is not a superuser, because `FORCE ROW LEVEL SECURITY` applies to the owner. V4's backfill has this issue; with the default Docker setup (superuser owner) it does not trigger | V6 lifts RLS for the owner inside the transactional migration (verified with a non-superuser owner and existing rows). **Open for V4:** for a non-superuser owner upgrading a v0.2 database that already has chunks, run the documented manual backfill. Rule added for future migrations | manual verification in this iteration |
+| Optional LEAKPROOF script | Only for `ts_match_vq` (compares two parsed values; no data-dependent errors). Opt-in, superuser-only, documented trade-off | ADR-019 |
 
 ## v0.4 review (conversational RAG)
 | Threat | Control | Evidence |

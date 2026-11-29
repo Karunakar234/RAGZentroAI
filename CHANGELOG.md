@@ -2,6 +2,40 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: SemVer (0.x = pre-release).
 
+## [0.5.0] - 2026-11-28: Hybrid retrieval & reranking
+### Added
+- **Four retrieval strategies**, settable per knowledge base and per request (search and chat):
+  - `vector`
+  - `keyword`
+  - `hybrid` (the new default)
+  - `hybrid_rerank`
+- **Keyword search:** PostgreSQL full text, with the language set per knowledge base (english, simple, spanish, french, german, italian, portuguese, dutch, russian).
+  - Headings are weighted above body text.
+  - Natural-language questions match any of their terms, ranked with `ts_rank_cd`.
+  - Each hit reports what share of the query's terms it contains.
+- **Hybrid search:** keyword and semantic results are merged by reciprocal rank fusion (K = 60), with per-knowledge-base weights. Each hit explains itself: semantic rank and score, keyword rank and term coverage, rerank score.
+- **Reranking**, which is never fatal: on failure the merged order is kept and the error is reported.
+  - `api` uses a cross-encoder behind a `/rerank` endpoint: Jina, Cohere v2, vLLM, Text Embeddings Inference and llama.cpp all offer one. Reranking calls are accounted in `model_usage`.
+  - `llm` uses a chat model as judge. Passages are treated as untrusted data, as in RAG prompts.
+- **Metadata filters**, applied in SQL: document ids, file types, upload date range, heading text.
+- **`PATCH /api/v1/knowledge-bases/{id}`:** rename, change the description or the retrieval settings. Changing the **embedding model** (dimension probed again) or the **keyword language** re-indexes every document. This was deferred from v0.3.
+- **Evidence rule for chat:** a passage counts as evidence when its semantic score is at least `min_score` **or** it contains at least half of the question's terms.
+- **Evaluation set:** `benchmarks/retrieval` holds 5 documents and 20 labelled questions (lexical and paraphrase). The CI live job measures Recall@1/3/5 and MRR for every strategy with real `all-minilm` embeddings.
+- **Web:**
+  - Search preview: strategy picker, document and heading filters, a "why it matched" line and timings.
+  - Retrieval settings panel, which asks for confirmation before re-indexing.
+  - Retrieval controls in chat.
+  - Keyword language on create.
+- **`scripts/enable-fulltext-index-under-rls.sql`:** optional, see ADR-019.
+### Changed
+- V6 replaces V1's `content_tsv` (the `simple` configuration, without headings) with `search_tsv`. Existing chunks are backfilled.
+### Fixed
+- **Vector search could return fewer results than requested.** This was found with the new 50k-chunk benchmark: 17 of 20 when two knowledge bases share the HNSW index. The HNSW search is now always widened (PERF-001).
+- **Migration safety:** V6 lifts row-level security (RLS) for the table owner while it backfills. With `FORCE ROW LEVEL SECURITY`, a plain UPDATE run by a non-superuser owner silently touches zero rows. This was verified with a non-superuser owner. V4 has the same latent issue (REL-001 in SECURITY_REPORT).
+### Upgrade notes
+- V6 is applied automatically. For large deployments, consider `scripts/enable-fulltext-index-under-rls.sql`: it makes keyword search about 4× faster at 25k chunks per knowledge base. Read ADR-019 first.
+- **REL-001 manual step:** this applies only if Flyway's user is not a superuser **and** you upgraded a v0.2 database that already had chunks through V4. Check with `SELECT count(*) FROM document_chunks WHERE knowledge_base_id IS NULL` (as the owner, with RLS lifted). If needed, run V4's two `UPDATE document_chunks ...` statements inside `ALTER TABLE document_chunks NO FORCE ROW LEVEL SECURITY; ... ; ALTER TABLE document_chunks FORCE ROW LEVEL SECURITY;`.
+
 ## [0.4.0] - 2026-11-28: Basic & conversational RAG
 ### Added
 - **Answers with citations:** `POST /api/v1/knowledge-bases/{id}/chat` streams by default (Server-Sent Events). It sends:

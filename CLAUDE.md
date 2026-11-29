@@ -32,7 +32,7 @@ RAGZentro AI ("One Platform. Unlimited AI Intelligence.") is an open-source, loc
 - Java: records for DTOs, constructor injection, no Lombok, JUnit 5 + AssertJ, MockMvc built from the context plus `springSecurity()`.
 - TypeScript: strict, no `any`, shadcn-style components in `src/components/ui` (cva + `cn`), TanStack Query for client data, Vitest + Playwright.
 - API: `/api/v1/...`, RFC 9457 problem details, `X-Correlation-ID` on every request and response.
-- Migrations: `V<n>__description.sql`, never edit an applied one, add checks to `database/tests/checks.sql`.
+- Migrations: `V<n>__description.sql`, never edit an applied one, add checks to `database/tests/checks.sql`. A data backfill on an RLS table must wrap the UPDATE in `NO FORCE ROW LEVEL SECURITY` / `FORCE ROW LEVEL SECURITY` (FORCE applies to the owner; see REL-001).
 
 ## Workflow
 - Develop on `feat/<milestone>` branches; CI runs on `main`, `feat/**` and `fix/**`. Merge to `main` only when CI is fully green.

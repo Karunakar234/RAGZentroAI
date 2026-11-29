@@ -1,6 +1,6 @@
 # Implementation Status
 
-_Last updated: 2026-11-28 · Current version: **0.4.0** · Previous: 0.3.0_
+_Last updated: 2026-11-28 · Current version: **0.5.0** · Previous: 0.4.0_
 
 Legend: ✅ verified by tests that actually ran (locally or in CI) · 🟡 implemented, verification pending · ⬜ not started
 
@@ -98,16 +98,63 @@ Monorepo, Next.js / Spring Boot / FastAPI services, PostgreSQL + pgvector, RLS t
 | Token-budget-aware history (it is fixed at 3 exchanges and 4,000 characters per message) | v0.6 |
 | Rate limits and spending limits on chat | v0.18 |
 
-## Overall progress
-4 of 20 releases verified complete (v0.1–v0.4). Counted by releases, not by estimated effort.
+## v0.5: Hybrid retrieval & reranking (✅ complete, verified 2026-11-28)
+| Area | Item | Status | Evidence |
+|---|---|---|---|
+| Keyword search | Language-aware weighted `search_tsv` (headings A, body B), OR-of-lexemes query, `ts_rank_cd`, term coverage; codes like `GP-4021` / `v2.5` kept | ✅ | `checks.sql` 2 and 21; integration (stemming finds "refunded" → "refund"; headings outrank body; stop-words-only → no results) |
+| Fusion | Reciprocal rank fusion with per-knowledge-base and per-request weights; a weight of 0 skips that side | ✅ | unit (RRF math, weights) + integration (exact fused score asserted) |
+| Reranking | `api` (cross-encoder `/rerank`) and `llm` (judge); top 10 reordered; failures keep fused order and report `rerank_error`; usage accounted | ✅ | integration with a fake cross-encoder server (order, request, usage row) and a scripted judge (reorder + bad-output fallback); provider without rerank → `rerank_unsupported`; **live judge with `qwen3:0.6b` measured (see below)** |
+| Filters | Document ids, file types, upload date range, heading substring (LIKE-escaped), applied in SQL for all strategies | ✅ | unit (parameterized SQL) + integration for each filter and each strategy |
+| Strategy selection | Per knowledge base (default) and per request, in search and chat | ✅ | integration + E2E |
+| Evaluation | `benchmarks/retrieval`: 5 documents, 20 labelled questions; Recall@1/3/5 + MRR for every strategy with real `all-minilm` in CI | ✅ (measured) · ⚠️ set too easy (see below) | `test_retrieval_eval_live.py` output in CI run 46215117585 |
+| Re-embedding | Changing the embedding model (dimension probed again) or the keyword language re-indexes every document | ✅ | integration (384 → 768: all chunks re-embedded, search works; english → simple: stemming gone) |
+| Web | Search preview (strategy, filters, why-it-matched, timings), retrieval settings panel with re-index confirmation, chat retrieval controls, language on create | ✅ | 2 unit + 6 new E2E runs (3 tests × 2 projects) + axe |
 
-## Next milestone: v0.5 Hybrid retrieval & reranking
+**Measured retrieval quality (CI, real `all-minilm` embeddings, 19 chunks, 20 questions):**
+
+| Strategy | R@1 | R@3 | R@5 | MRR | lexical MRR | paraphrase MRR |
+|---|---|---|---|---|---|---|
+| vector | 1.00 | 1.00 | 1.00 | 1.000 | 1.000 | 1.000 |
+| keyword | 0.85 | 1.00 | 1.00 | 0.925 | 1.000 | 0.864 |
+| hybrid | 1.00 | 1.00 | 1.00 | 1.000 | 1.000 | 1.000 |
+| hybrid + rerank (judge `qwen3:0.6b`) | 0.70 | 1.00 | 1.00 | 0.842 | 0.815 | 0.864 (3 of 20 judge replies unparseable) |
+
+**What this shows, and what it doesn't:**
+- The set is too small and too easy to show hybrid's advantage: vector search is already perfect on it.
+- Hybrid matched the best single strategy and did not lose anything.
+- Keyword search alone is weaker on paraphrases, as expected.
+- A 0.6B chat-model judge **hurts** ranking, so reranking stays opt-in (ADR-020).
+- A harder, larger set (many similar chunks, exact identifiers, multilingual) is needed to tune the weights. It is tracked for the v0.17 evaluation studio.
+
+**v0.5 acceptance criteria:**
+1. ✅
+2. ✅
+3. ✅ The reranker is optional with latency reported. It is not "local by default": no local cross-encoder is bundled (ADR-020).
+4. ✅
+5. ✅
+6. ✅ Reported and measured; the set saturates, as noted above.
+7. ✅
+8. ✅
+
+### Not in v0.5 (tracked, not claimed)
+| Item | Planned |
+|---|---|
+| Harder, larger labelled evaluation set; weight tuning from it | v0.17 |
+| GIN index under RLS without the optional superuser script (e.g. a dedicated search role) | v0.19 (performance) |
+| Bundled local cross-encoder (only if a measured quality gain justifies the dependency) | revisit with the v0.17 data |
+| Parent/child chunk retrieval, contextual compression | v0.6–v0.7 |
+| HNSW iterative scans for filtered vector search (pgvector ≥ 0.8; today `ef_search` is widened when filters are set) | v0.19 |
+
+## Overall progress
+5 of 20 releases verified complete (v0.1–v0.5). Counted by releases, not by estimated effort.
+
+## Next milestone: v0.6 Intelligent query routing
 Acceptance criteria:
-1. Keyword search over chunks (PostgreSQL full-text, `tsvector` + GIN, language-aware) next to vector search.
-2. Reciprocal rank fusion of keyword and vector results, with tunable weights per knowledge base.
-3. Optional cross-encoder reranking of the fused candidates (local model; off by default when unavailable), with latency reported.
-4. Metadata filters (document, file type, date range, headings) applied in SQL, never after the fact.
-5. Retrieval strategy selectable per request and per knowledge base (vector / keyword / hybrid / hybrid + rerank); the chat uses it.
-6. A small labelled evaluation set in the repo, with Recall@k and MRR reported for each strategy, measured on real embeddings in CI.
-7. Changing a knowledge base's embedding model re-embeds its documents (deferred from v0.3).
-8. Web: strategy and filter controls in the search preview and the chat.
+1. Query analysis classifies each question (greeting/small talk, factual lookup, multi-part, comparison, out-of-scope) with a chat model plus cheap rules first; the class is returned and logged.
+2. Query rewriting and multi-query expansion (n paraphrases) with fused retrieval across them; decomposition of multi-part questions into sub-queries whose evidence is merged.
+3. Automatic strategy selection (e.g. exact identifiers → keyword-heavy; vague questions → multi-query) with the choice and reason visible in the response.
+4. Chat across several knowledge bases at once, with per-knowledge-base citations.
+5. Token-budget-aware history and context (replacing the fixed 3 exchanges / 12,000 characters).
+6. Every routing step degrades gracefully (falls back to plain hybrid) and is covered by tests with a scripted model plus a live CI test.
+7. The labelled set grows with multi-part and comparison questions; routing is measured against plain hybrid.
+8. Web: the chat shows the plan (rewrites, sub-questions, chosen strategy) in an expandable panel.

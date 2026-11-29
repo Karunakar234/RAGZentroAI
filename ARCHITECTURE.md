@@ -60,7 +60,8 @@ browser ──raw bytes──▶ web BFF ──▶ gateway (Content-Length ≤ 5
 ```
 POST /knowledge-bases/{id}/chat ─▶ store user message
   ├─ follow-up? condense with the chat model (history: 3 exchanges) ─▶ standalone query
-  ├─ embed query ─▶ pgvector top-k on the KB's dimension index ─▶ keep score ≥ min_score
+  ├─ retrieve (v0.5): vector ∥ keyword ─▶ rank fusion ─▶ optional rerank ─▶ keep evidence
+  │    (semantic score ≥ min_score OR ≥ 50% of query terms); filters applied in SQL
   ├─ none left? ─▶ "insufficient evidence" (no model call)              [evidence gate]
   └─ prompt = system rules + history + <source id="S1">…</source>… (neutralized, untrusted data)
        ─▶ ModelService.stream (fallback, usage, cost) ─▶ parse [S#] against retrieved ids

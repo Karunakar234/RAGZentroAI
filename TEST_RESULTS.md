@@ -1,20 +1,35 @@
 # Test Results
 
-_Updated: 2026-11-28 (v0.4.0) · Local: Linux sandbox, Python 3.13.18, Node 22.23.5, PostgreSQL 16.15 + pgvector 0.6.0, Google Chrome · CI: GitHub Actions ubuntu-latest, Temurin 21, pgvector/pgvector:pg16 (pgvector 0.8.7), Ollama (latest) with `qwen3:0.6b` + `all-minilm`._
+_Updated: 2026-11-28 (v0.5.0) · Local: Linux sandbox, Python 3.13.18, Node 22.23.5, PostgreSQL 16.15 + pgvector 0.6.0, Google Chrome · CI: GitHub Actions ubuntu-latest, Temurin 21, pgvector/pgvector:pg16 (pgvector 0.8.7), Ollama (latest) with `qwen3:0.6b` + `all-minilm`._
 
-CI run [46207624320](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46207624320) on `feat/v0.4-rag`: **7/7 jobs green**, no flaky retries. Only results that actually ran are counted.
+CI run [46215117585](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46215117585) on `feat/v0.5-hybrid`: **7/7 jobs green**, no flaky retries. Only results that actually ran are counted. (The final docs commit is re-verified by CI before merging.)
 
 | Suite | Where | Discovered | Executed | Passed | Failed | Skipped | Blocked | Coverage |
 |---|---|---|---|---|---|---|---|---|
-| database behavioural checks (as `ragz_app`) | local + CI | 21 | 21 | 21 | 0 | 0 | 0 | n/a |
-| ai-engine (pytest; unit + fake servers + real Postgres as `ragz_app`) | local + CI | 158 | 152 | 152 | 0 | 6 (live-model tests, run in the LLM job) | 0 | **92.5%** lines+branches |
-| ai-engine **live** (real Ollama models + real PostgreSQL, no fakes) | CI | 7 | 7 | 7 | 0 | 0 | 0 | n/a |
-| api-gateway (JUnit 5, incl. Flyway V1–V5 on real Postgres) | CI | 45 | 45 | 45 | 0 | 0 | 0 | JaCoCo artifact (% not read) |
-| web unit (Vitest) | local + CI | 40 | 40 | 40 | 0 | 0 | 0 | not re-measured this iteration |
-| web E2E + axe (Playwright, desktop + mobile) | local + CI | 54 | 51 | 51 | 0 | 3 (intentional, desktop-only) | 0 | n/a |
+| database behavioural checks (as `ragz_app`) | local + CI | 22 | 22 | 22 | 0 | 0 | 0 | n/a |
+| ai-engine (pytest; unit + fake servers + real Postgres as `ragz_app`) | local + CI | 184 | 177 | 177 | 0 | 7 (live-model tests, run in the LLM job) | 0 | **93.0%** lines+branches |
+| ai-engine **live** (real Ollama + real PostgreSQL, incl. the retrieval evaluation) | CI | 8 | 8 | 8 | 0 | 0 | 0 | n/a |
+| api-gateway (JUnit 5, incl. Flyway V1–V6 on real Postgres) | CI | 45 | 45 | 45 | 0 | 0 | 0 | JaCoCo artifact (% not read) |
+| web unit (Vitest) | local + CI | 42 | 42 | 42 | 0 | 0 | 0 | not re-measured this iteration |
+| web E2E + axe (Playwright, desktop + mobile) | local + CI | 60 | 57 | 57 | 0 | 3 (intentional, desktop-only) | 0 | n/a |
 | tutorials | local + CI | 21 | 21 | 21 | 0 | 0 | 0 | n/a |
 | full-stack smoke (Docker Compose, real containers, real Ollama embeddings) | CI | 21 assertions | 21 | 21 | 0 | 0 | 0 | n/a |
-| **Total** | | **367** | **358** | **358** | **0** | **9** | **0** | |
+| **Total** | | **403** | **393** | **393** | **0** | **10** | **0** | |
+
+## What the v0.5 retrieval tests prove
+- **Live evaluation (CI):** with real `all-minilm` embeddings on the labelled set (5 documents, 19 chunks, 20 questions), Recall@1/3/5 and MRR were measured for every strategy. The table is in IMPLEMENTATION_STATUS. The test asserts only loose floors (R@5 ≥ 0.5); the printed numbers are the result.
+- **Integration (12), real PostgreSQL:**
+  - Stemming in keyword search; headings outrank body text.
+  - Exact RRF score; a weight of 0 skips that side.
+  - Stop words only → no keyword results.
+  - Every filter on every strategy; LIKE escaping.
+  - LLM-judge reranking and its fallback.
+  - Cross-encoder `/rerank` API with usage accounting; provider without rerank.
+  - Settings validation (API and database constraint); tenant isolation of PATCH.
+  - Re-embedding 384 → 768; switching the language english → simple.
+  - Chat with strategy and filters.
+- **Unit (13):** RRF math and weights, judge-output parsing, `<passage>` neutralization, stable reordering, parameterized filter SQL, evidence rule, settings merge, `/rerank` response parsing (5 shapes), metrics.
+- **Scale benchmark (local, 50k chunks):** see PERFORMANCE_REPORT. It found and fixed PERF-001.
 
 ## What the v0.4 RAG tests prove
 - **Fully real RAG in CI** (`test_rag_live.py`), with real `all-minilm` embeddings, real `qwen3:0.6b`, real pgvector, and no fakes:
@@ -125,4 +140,4 @@ Model discovery with capabilities · non-streaming chat with **measured** token 
 | `pip-audit` (ai-engine runtime deps) | no known vulnerabilities (CI) |
 | Java dependency scan | not configured yet (see SECURITY_REPORT) |
 
-_Counting note: database checks are numbered 0–20. Smoke-test "assertions" are the distinct `test`/`jq -e` checks in the CI script (recounted this iteration; v0.2's figure of 13 counted some checks differently)._
+_Counting note: database checks are numbered 0–21. Smoke-test "assertions" are the distinct `test`/`jq -e` checks in the CI script (recounted this iteration; v0.2's figure of 13 counted some checks differently)._

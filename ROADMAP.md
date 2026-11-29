@@ -8,8 +8,8 @@ A release is marked done only when its acceptance criteria are verified (see IMP
 | **v0.2** | Universal AI model gateway | Provider interface; Ollama + OpenAI-compatible adapters; streaming (SSE); capability detection; token/cost tracking; fallback; secrets encrypted at rest | **✅ Complete (verified 2026-11-28)** |
 | **v0.3** | Document ingestion & indexing | Upload API; PDF/DOCX/MD/HTML/TXT extraction; hashing + dedupe; configurable chunking; batched embeddings; async jobs with progress and retry; deletion cleans up embeddings | **✅ Complete (verified 2026-11-28)** |
 | **v0.4** | Basic & conversational RAG | Chat API + UI with citations; query condensation for follow-ups; "insufficient evidence" responses | **✅ Complete (verified 2026-11-28)** |
-| v0.5 | Hybrid retrieval & reranking | BM25/tsvector + vector with reciprocal rank fusion; cross-encoder reranker; metadata filters | **Next** |
-| v0.6 | Intelligent query routing | Intent classification, rewriting, decomposition, multi-query; strategy auto-selection | Planned |
+| **v0.5** | Hybrid retrieval & reranking | BM25/tsvector + vector with reciprocal rank fusion; cross-encoder reranker; metadata filters | **✅ Complete (verified 2026-11-28)** |
+| v0.6 | Intelligent query routing | Intent classification, rewriting, decomposition, multi-query; strategy auto-selection | **Next** |
 | v0.7 | Corrective & adaptive RAG | Relevance grading, bounded retries, web fallback, sufficiency checks | Planned |
 | v0.8 | Agentic RAG | Tool-using retrieval agent with budgets, execution history, loop prevention | Planned |
 | v0.9 | GraphRAG | Entity/relation extraction, Neo4j adapter, graph + vector retrieval | Planned |

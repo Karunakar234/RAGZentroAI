@@ -106,3 +106,22 @@ Next.js 16.4.6 · React 19.3 · Tailwind 4.3 · TanStack Query 5.108 · Spring B
 - The structural layer is verified by tests.
 - The model's obedience to the instruction layer is **not** claimed: small local models in particular can still be swayed.
 - Output is rendered as text, never HTML.
+
+## ADR-019: Hybrid retrieval in PostgreSQL, and full text under RLS (accepted, v0.5)
+**Decision:**
+- Keyword search uses PostgreSQL full text, so there is no separate search engine. Hybrid results are merged with reciprocal rank fusion (K = 60, per-knowledge-base weights) rather than by normalizing scores: cosine and `ts_rank_cd` scores are not comparable, but ranks are.
+- Questions are turned into an OR of their lexemes, because an AND of every term almost never matches a natural question. Term coverage is reported so the evidence rule can still require substance.
+- **RLS limitation found while building this:** for a role subject to RLS, PostgreSQL only uses an index for operators marked LEAKPROOF. `tsvector @@ tsquery` is not, so the GIN index cannot be used by `ragz_app`. Every keyword query therefore also filters by knowledge base, which is index-backed, and scans that knowledge base's chunks.
+- `scripts/enable-fulltext-index-under-rls.sql` (superuser, optional) marks `ts_match_vq` LEAKPROOF so the GIN index is used. It is a catalog change that dump/restore and upgrades do not keep, so it is opt-in and documented, not hidden in a migration.
+**Consequences:**
+- Correct tenant isolation by default.
+- Keyword search cost grows with the size of one knowledge base, not with the whole database.
+- Large deployments should run the script, which the PERFORMANCE_REPORT notes.
+
+## ADR-020: Reranking is optional and never fails a search (accepted, v0.5)
+**Decision:**
+- There are two methods. `api` calls a real cross-encoder through the de-facto `/rerank` endpoint. `llm` uses a chat model as judge, so local Ollama users can rerank without extra services.
+- Reranking reorders only the top candidates (10 by default). On any error the merged order is returned along with `rerank_error`.
+- No reranker dependency is bundled. A cross-encoder runtime such as sentence-transformers or ONNX would add a large dependency, and the CI measurement shows no benefit on the current evaluation set.
+**Consequences:**
+- Quality depends on the configured model. Measured in CI, a 0.6B chat-model judge made ranking **worse** (MRR 0.842 against 1.000 for hybrid) and produced unparseable output on 3 of 20 queries. The UI therefore leaves reranking off by default, and the docs recommend a real cross-encoder or a capable chat model.

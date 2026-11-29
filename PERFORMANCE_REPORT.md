@@ -1,6 +1,30 @@
 # Performance Report
 
-_Version 0.4.0 · 2026-11-28 · Sandbox: Linux x86_64, 16 vCPU, 7 GB RAM. Loopback, single client, sequential requests; no load testing yet._
+_Version 0.5.0 · 2026-11-28 · Sandbox: Linux x86_64, 16 vCPU, 7 GB RAM. Loopback, single client, sequential requests; no load testing yet._
+
+## v0.5 measurements (retrieval at scale)
+**Setup:** local PostgreSQL 16 with pgvector 0.6.0. Two tenants, each with one knowledge base of **25,000 chunks** (50,000 in total): 120 words per chunk and random 384-dimension vectors. Queries go through the real `RetrievalStore` as `ragz_app` (RLS on), top 20, 55 measured queries each after 5 warm-ups.
+
+| Query | Before fix / default | After |
+|---|---|---|
+| Vector top-20 (HNSW) | p50 4.6 ms, **only 17 of 20 hits returned** | p50 **12.1 ms**, p95 14.3 ms, 20 of 20 hits (HNSW search widened, see below) |
+| Vector + metadata filter | p50 16.6 ms | p50 15.9 ms |
+| Keyword top-20, default (GIN not usable under RLS; scans the knowledge base's 25k chunks) | p50 **139 ms**, p95 172 ms | unchanged by default |
+| Keyword top-20 with `scripts/enable-fulltext-index-under-rls.sql` (GIN index used) | | p50 **29.5–33.9 ms**, p95 41–43 ms (about 4× faster) |
+| Hybrid = embed + vector + keyword | | ≈ sum of the two queries plus embedding time (the queries run one after the other) |
+
+**Findings fixed in this iteration:**
+- **PERF-001 (recall bug, found by this benchmark):** the HNSW index is shared by every knowledge base with the same dimension. pgvector applies tenant and knowledge-base conditions after the graph walk, and its default walk (`ef_search` 40) returned only 17 of 20 requested results when two knowledge bases share the index.
+- The search now always widens the walk to max(100, 10 × limit), capped at 1,000, and to 400 when metadata filters are set. Cost: +7.5 ms p50 at 50k chunks, in exchange for complete results.
+- Measured and fixed. Iterative scans in pgvector ≥ 0.8 are the long-term fix (v0.19).
+
+**Findings documented, not changed by default:**
+- **PERF-002:** keyword search is the slowest step under RLS (139 ms at 25k chunks per knowledge base) because `@@` is not LEAKPROOF (ADR-019). Run the optional script for about 4× faster keyword search.
+
+**Not measured:** larger corpora (≥ 1M chunks), concurrency, and how embedding latency adds to the hybrid total with real models.
+
+## v0.5 retrieval quality (CI, real embeddings)
+See IMPLEMENTATION_STATUS (v0.5). In short: hybrid = vector = 1.000 MRR on the 20-question set, keyword 0.925, hybrid with a `qwen3:0.6b` judge 0.842. The set is too easy to separate the strategies, which is a tracked follow-up.
 
 ## v0.4 measurements (RAG chat)
 | Measurement | Method | Result |
