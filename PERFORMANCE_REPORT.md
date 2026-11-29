@@ -1,6 +1,17 @@
 # Performance Report
 
-_Version 0.9.0 · 2026-11-29 · Sandbox: Linux x86_64, 16 vCPU, 7 GB RAM. Loopback, single client, sequential requests; no load testing yet._
+_Version 0.10.0 · 2026-11-29 · Sandbox: Linux x86_64, 16 vCPU, 7 GB RAM. Loopback, single client, sequential requests; no load testing yet._
+
+## v0.10 measurements (multimodal ingestion)
+| Measurement (local sandbox, single thread, medians of 5) | Result |
+|---|---|
+| Render one scanned PDF page at 200 dpi (`pdftoppm`, sandboxed) | **139 ms** |
+| Clean/re-encode that page image (Pillow, 1700×2200) | **80 ms** |
+| OCR that page (Tesseract, sandboxed, TSV) | **218 ms** |
+| OCR a 1200×400 sign image, including cleaning | **120 ms** |
+| Image description (`moondream` on a CI CPU runner) | not measured separately; the whole live job (12 tests) took 6 min 43 s |
+
+**Answer quality (CI run 46311661743, real Tesseract + `all-minilm` + `moondream` + `qwen3:0.6b`, 6 questions answerable only from a scan, a table or an image):** multimodal **6/6 retrieved, 6/6 answered**; text only (OCR off, no vision model) **2/6 and 2/6** — the two table questions, which work either way because tables are text.
 
 ## v0.9 measurements (graph retrieval)
 | Measurement | Result |

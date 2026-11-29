@@ -1,6 +1,6 @@
 # Implementation Status
 
-_Last updated: 2026-11-29 · Current version: **0.9.0** · Previous: 0.8.0_
+_Last updated: 2026-11-29 · Current version: **0.10.0** · Previous: 0.9.0_
 
 Legend: ✅ verified by tests that actually ran (locally or in CI) · 🟡 implemented, verification pending · ⬜ not started
 
@@ -316,16 +316,59 @@ Monorepo, Next.js / Spring Boot / FastAPI services, PostgreSQL + pgvector, RLS t
 | Hierarchical communities and map-reduce answers over many summaries | v0.17 |
 | Graph-specific evaluation on real documents with stronger extraction models | v0.17 |
 
-## Overall progress
-9 of 20 releases verified complete (v0.1–v0.9). Counted by releases, not by estimated effort.
+## v0.10: Multimodal RAG (✅ complete, verified 2026-11-29)
+| Area | Item | Status | Evidence |
+|---|---|---|---|
+| Image intake | PNG/JPEG uploads by signature; images in PDF and DOCX; Pillow limits (header first), bomb guard, re-encode to PNG; generated keys; V10 `document_assets` (RLS) | ✅ | unit (11 image cases) + integration (bomb, corrupt, tiny skipped) + `checks.sql` 24 |
+| OCR | Tesseract + Poppler in a sandbox (rlimits via exec launcher, timeout, minimal env); scanned pages and images; confidence filter; labelled `ocr` chunks with their page/image | ✅ | unit (sandbox limits, TSV parsing, real OCR of an image and a scanned page) + integration (scanned PDF, image upload, OCR off) + **CI with real Tesseract** |
+| Tables | DOCX tables as rows; PDF grid tables from layout text (heuristic); chunks by whole rows with the header repeated; column metadata | ✅ | unit (detection, chunking without losing rows) + integration (DOCX table search, PDF table) |
+| Image descriptions | Opt-in `vision_model`; image sent to Ollama / OpenAI-compatible providers; labelled `image_description` chunks with the model; failures counted, never fatal | ✅ | unit (message mapping, cleaning) + integration (scripted vision model, failure) + **real `moondream` in CI** |
+| Labelling | Prompts mark OCR text, tables and image descriptions; system rule 7; citations and agent observations show the label and the image | ✅ | integration (prompt attributes and rule) + E2E |
+| Security | Injection text inside images stays data; served images: PNG only, nosniff, sandbox CSP, asset scoped to its document; tenants isolated; old images removed | ✅ | integration + gateway test + `checks.sql` 24 |
+| Benchmark | 6 questions only answerable from a scan, a table or an image, real models in CI | ✅ measured | CI run 46311661743 |
+| Web | Image upload, media summary, document images, OCR/description badges, tables as tables, OCR and vision settings, images in chat citations | ✅ | 2 unit + 3 E2E × 2 projects + axe |
 
-## Next milestone: v0.10 Multimodal RAG
+**Measured (CI run 46311661743: real Tesseract, `all-minilm`, `moondream`, `qwen3:0.6b`):**
+
+| Knowledge base | Right document in top 3 | Answer contains the expected value |
+|---|---|---|
+| multimodal (OCR on, `moondream` describing images) | **6/6** | **6/6** |
+| text only (OCR off, no vision model) | 2/6 | 2/6 |
+
+**What this shows:**
+- Scans and images go from unanswerable (the files fail with `no_text`) to answered with citations; the two table questions work either way because tables are text.
+- `moondream` described the shapes correctly but called the white background "a flag": descriptions are labelled because they can be wrong.
+- Six questions on generated documents show the pipeline works end to end, not general OCR or vision accuracy.
+
+**v0.10 acceptance criteria:**
+1. ✅
+2. ✅ Tesseract in a sandbox with time and memory limits.
+3. ✅ DOCX exact; PDF simple grid tables (heuristic, documented).
+4. ✅
+5. ✅ Citations show the image or scan; descriptions are labelled in prompts and UI.
+6. ✅
+7. ✅ Measured (table above).
+8. ✅
+
+### Not in v0.10 (tracked, not claimed)
+| Item | Planned |
+|---|---|
+| OCR languages beyond English (install `tesseract-ocr-<lang>`; per-knowledge-base language setting) | v0.15 |
+| PDF tables with merged cells or without column gaps; spreadsheets (XLSX/CSV) as tables | v0.11 |
+| Bounding boxes: highlighting the cited region of a page | v0.15 |
+| Audio/video transcription | v0.19 |
+| A larger OCR/vision evaluation on real scans | v0.17 |
+
+## Overall progress
+10 of 20 releases verified complete (v0.1–v0.10). Counted by releases, not by estimated effort.
+
+## Next milestone: v0.11 SQL & structured data agents
 Acceptance criteria:
-1. Images in documents (PDF and DOCX) and standalone image uploads (PNG, JPEG) are validated by content, size-limited and stored under generated keys.
-2. Text in scanned PDFs and images is extracted by OCR (an open-source engine, run in a sandboxed subprocess with time and memory limits); OCR text is indexed like other text and marked as OCR in citations.
-3. Tables in PDFs and DOCX are extracted as structured rows and indexed so that row/column questions can be answered and cited to the table.
-4. Images can be described by a vision-capable model (opt-in per knowledge base); descriptions are indexed with a link to the image and labelled as model-generated.
-5. Chat and search can show the cited image or table region; answers never present a model-generated description as document text.
-6. Security: decompression bombs, oversized images and malicious files are rejected; image descriptions are treated as untrusted (prompt-injection tests with text inside images).
-7. Benchmark: questions answerable only from tables, scanned pages or images, measured with real models in CI.
-8. Web: document viewer shows OCR text, tables and images with their citations.
+1. Structured data sources: CSV/XLSX uploads become queryable tables, and external PostgreSQL databases can be connected with a read-only role; connection secrets are encrypted at rest and never returned.
+2. Schema allow-lists per source: only listed schemas, tables and columns are visible to the agent; everything else is invisible, not just refused.
+3. A text-to-SQL tool for the v0.8 agent: generated SQL is parsed and validated in code (single SELECT, no writes, no functions with side effects, allow-listed objects only, enforced LIMIT) before it runs.
+4. Execution safety: read-only transaction, statement timeout, row and byte limits, per-tenant isolation (uploaded tables under RLS; external connections per organization), and no access to the platform's own tables.
+5. Results are untrusted data: rendered as neutralized tables, cited with the query that produced them, and explained in the answer.
+6. Prompt-injection and SQL-injection tests (hostile cell values, hostile column names, attempts to escape the allow-list).
+7. Benchmark: questions over tables answered with real models in CI, measured as correct results.
+8. Web: data sources page (upload, connect, allow-list), and query results with their SQL in chat and agent runs.

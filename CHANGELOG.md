@@ -2,6 +2,21 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: SemVer (0.x = pre-release).
 
+## [0.10.0] - 2026-11-29: Multimodal RAG
+### Added
+- **OCR for scanned pages and images** (knowledge-base setting `ocr`, default `auto`). PDF pages without a text layer are rendered with Poppler (`pdftoppm`, 200 dpi) and read with Tesseract; uploaded and embedded images are OCR'd too. Words below 40% confidence are dropped; each chunk records its OCR confidence. Both tools run in a sandbox: fixed argument list, no shell, temporary files, minimal environment, and limits on CPU time, memory, file size and open files set by a small launcher before `exec` (no `preexec_fn`), plus a wall-clock timeout. At most 50 OCR pages and 50 images per document.
+- **Image uploads** (PNG, JPEG) and **images inside PDF and DOCX files**. Every image is decoded by Pillow under limits (40 megapixels, 12,000 px per side, 25 MB; decompression-bomb warnings are errors; the header is checked before decoding) and re-encoded as a fresh PNG, which drops metadata and trailing data. Images are stored as **document assets** (V10, RLS) under generated keys, removed with their document version, and served as `image/png` with `nosniff` and a sandbox CSP. Small images (icons, under 48 px) are skipped.
+- **Structured tables:** DOCX tables become their own sections with rows; simple grid tables in PDFs are found in layout-mode text (a heuristic: runs of 3+ lines with the same number of columns). Long tables are chunked by whole rows with the header repeated in every chunk; chunk metadata keeps the columns and row range.
+- **Image descriptions** by a vision model (knowledge-base setting `vision_model`, off by default). Descriptions are chunks of kind `image_description`, stored with the describing model, labelled in prompts (`content="image description"`), in citations ("Generated image description") and in agent observations; the system prompt tells the model to say when an answer comes from a description of an image. The prompt to the vision model says to describe instructions in an image, never follow them.
+- **Chat messages can carry images** (`images`, base64, at most 4 of about 6 MB each): sent as-is to Ollama and as `image_url` content parts to OpenAI-compatible providers.
+- **API:** `GET /api/v1/documents/{id}/assets` and `/assets/{assetId}`; `ocr` and `vision_model` on knowledge bases; document `media` summary (OCR pages, images, tables, descriptions, skipped, errors); chunk metadata `kind`, `asset_id`, `ocr_confidence`, `described_by`, `table`.
+- **Web:** upload PNG/JPEG; document view shows the media summary, the document's images, OCR and description badges, and tables as tables; OCR and image-description settings (only vision-capable models are offered); chat citations show the image and how the text was obtained.
+- **Benchmark:** `benchmarks/media` — 6 questions answerable only from a scanned page, a table or an image, run in CI with real Tesseract, `all-minilm`, `moondream` (vision) and `qwen3:0.6b`.
+### Changed
+- New dependency: **Pillow 13.0** (safe image decoding). The first pin, 12.3.0, failed the CI dependency audit with 42 known advisories; 13.0.0 fixes them all.
+- The Docker image installs `tesseract-ocr`, `tesseract-ocr-eng` and `poppler-utils`.
+- Changing `ocr` or `vision_model` re-indexes the knowledge base (their text lives in the chunks).
+
 ## [0.9.0] - 2026-11-29: GraphRAG
 ### Added
 - **Knowledge-graph extraction while indexing** (opt-in per knowledge base: `graph_model`). After embedding, a chat model reads each passage (≤ 200 per document, 4 in parallel) and returns entities and relations as JSON. The output is validated in code:

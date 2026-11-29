@@ -6,13 +6,13 @@ RAGZentro AI is an open-source, local-first platform for retrieval-augmented gen
 
 [![CI](https://github.com/Karunakar234/RAGZentroAI/actions/workflows/ci.yml/badge.svg)](https://github.com/Karunakar234/RAGZentroAI/actions/workflows/ci.yml)
 
-> **Status: v0.9.0 — GraphRAG (verified).** Ask questions about your documents in the AI Chat, give tasks to the research agent, or explore the knowledge graph:
-> - With a graph model set, indexing extracts the people, teams, projects and other entities each passage names and the facts linking them. Every fact cites the passage that states it.
-> - Graph retrieval follows those facts across documents for multi-hop questions, and topic summaries answer questions about the whole collection.
-> - The research agent searches and reads your documents step by step within hard budgets, with every step saved; side effects would wait for your approval.
-> - Answers cite their passages, say so when the documents don't cover a question, and each cited statement is checked against its sources.
+> **Status: v0.10.0 — Multimodal RAG (verified).** Ask questions about your documents in the AI Chat, give tasks to the research agent, or explore the knowledge graph:
+> - Scanned PDFs and images (PNG, JPEG, and pictures inside PDF and DOCX files) are read by OCR; tables become structured rows; a vision model can describe images (labelled as generated, never presented as document text).
+> - With a graph model set, indexing extracts entities and the facts linking them, and graph retrieval follows those facts across documents.
+> - The research agent searches and reads your documents step by step within hard budgets, with every step saved.
+> - Answers cite their passages (and show the image or scan behind them), say so when the documents don't cover a question, and each cited statement is checked against its sources.
 >
-> Multimodal RAG (images, tables, OCR) arrives in v0.10. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) and [ROADMAP.md](ROADMAP.md).
+> SQL & structured-data agents arrive in v0.11. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) and [ROADMAP.md](ROADMAP.md).
 
 ## Architecture at a glance
 ```
@@ -63,6 +63,12 @@ curl -N http://localhost:8080/api/v1/knowledge-bases/$KB/agent-runs -H "Authoriz
   -H "Content-Type: application/json" \
   -d '{"question":"Compare the refund and shipping policies","model":"ollama/qwen3:8b","budgets":{"max_steps":6,"max_seconds":120}}'
 curl http://localhost:8080/api/v1/agent-runs/$RUN -H "Authorization: Bearer $RAGZ_API_KEY"
+
+# Upload a scan or a photo (OCR), and describe images with a vision model
+curl http://localhost:8080/api/v1/knowledge-bases/$KB/documents?filename=receipt.png -H "Authorization: Bearer $RAGZ_API_KEY" \
+  -H "Content-Type: application/octet-stream" --data-binary @receipt.png
+curl -X PATCH http://localhost:8080/api/v1/knowledge-bases/$KB -H "Authorization: Bearer $RAGZ_API_KEY" \
+  -H "Content-Type: application/json" -d '{"vision_model":"ollama/moondream"}'
 
 # Turn on the knowledge graph (re-indexes), then search across facts and browse entities
 curl -X PATCH http://localhost:8080/api/v1/knowledge-bases/$KB -H "Authorization: Bearer $RAGZ_API_KEY" \

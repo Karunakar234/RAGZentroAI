@@ -1,28 +1,31 @@
 # Test Results
 
-_Updated: 2026-11-29 (v0.9.0) · Local: Linux sandbox, Python 3.13.18, Node 22.23.5, PostgreSQL 16.15 + pgvector 0.6.0, Google Chrome · CI: GitHub Actions ubuntu-latest, Temurin 21, pgvector/pgvector:pg16 (pgvector 0.8.7), neo4j:5-community, Ollama (latest) with `qwen3:0.6b` + `all-minilm`._
+_Updated: 2026-11-29 (v0.10.0) · Local: Linux sandbox, Python 3.13.18, Node 22.23.5, PostgreSQL 16.15 + pgvector 0.6.0, Tesseract 5.3.4, Poppler 24.02, Google Chrome · CI: GitHub Actions ubuntu-latest, Temurin 21, pgvector/pgvector:pg16 (pgvector 0.8.7), neo4j:5-community, Tesseract + Poppler from apt, Ollama (latest) with `qwen3:0.6b` + `all-minilm` + `moondream`._
 
-CI run [46288008463](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46288008463) on `feat/v0.9-graphrag` (commit `8f05502`): **7/7 jobs green**, no flaky retries. Earlier runs on the branch failed and were fixed before this one:
-- 46285458062: the Docker job could not download the Spring Boot parent POM (Maven Central answered 429 Too Many Requests): infrastructure, passed on re-run.
-- 46286181591: a gateway test double-encoded a query string (test bug).
-- 46286835104: the Neo4j test helper passed keyword arguments through the test portal (test bug).
-- 46287592724: an unused import failed the lint step.
+CI run [46311661743](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46311661743) on `feat/v0.10-multimodal` (commit `d62189e`): **7/7 jobs green**, no flaky retries. The first run, [46310940365](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46310940365), passed every test but failed the dependency audit (`pip-audit`): Pillow 12.3.0 had 42 known advisories. The pin was raised to 13.0.0, which fixes them, before any merge.
 
-Counts are from that green run; the docs commit after it ran green again (run 46288996119, 7/7). Only results that actually ran are counted.
+Counts are from the green run. Only results that actually ran are counted.
 
 | Suite | Where | Discovered | Executed | Passed | Failed | Skipped | Blocked | Coverage |
 |---|---|---|---|---|---|---|---|---|
-| database behavioural checks (as `ragz_app`) | local + CI | 24 | 24 | 24 | 0 | 0 | 0 | n/a |
-| ai-engine (pytest; unit + fake servers + real Postgres as `ragz_app` + real Neo4j in CI) | local + CI | 316 | 306 | 306 | 0 | 10 (live-model tests, run in the LLM job) | 0 | **94%** lines+branches |
-| ai-engine **live** (real Ollama + real PostgreSQL, incl. retrieval, routing, answer evaluation, the agent and the graph benchmark) | CI | 11 | 11 | 11 | 0 | 0 | 0 | n/a |
-| api-gateway (JUnit 5, incl. Flyway V1–V9 on real Postgres) | CI | 53 | 53 | 53 | 0 | 0 | 0 | JaCoCo artifact (% not read) |
-| web unit (Vitest) | local + CI | 57 | 57 | 57 | 0 | 0 | 0 | not re-measured this iteration |
-| web E2E + axe (Playwright, desktop + mobile) | local + CI | 82 | 79 | 79 | 0 | 3 (intentional, desktop-only) | 0 | n/a |
+| database behavioural checks (as `ragz_app`) | local + CI | 25 | 25 | 25 | 0 | 0 | 0 | n/a |
+| ai-engine (pytest; unit + fake servers + real Postgres as `ragz_app` + real Neo4j + real Tesseract/Poppler) | local + CI | 349 | 338 | 338 | 0 | 11 (live-model tests, run in the LLM job) | 0 | **94%** lines+branches |
+| ai-engine **live** (real Ollama + real PostgreSQL; incl. graph and multimodal benchmarks) | CI | 12 | 12 | 12 | 0 | 0 | 0 | n/a |
+| api-gateway (JUnit 5, incl. Flyway V1–V10 on real Postgres) | CI | 54 | 54 | 54 | 0 | 0 | 0 | JaCoCo artifact (% not read) |
+| web unit (Vitest) | local + CI | 59 | 59 | 59 | 0 | 0 | 0 | not re-measured this iteration |
+| web E2E + axe (Playwright, desktop + mobile) | local + CI | 88 | 85 | 85 | 0 | 3 (intentional, desktop-only) | 0 | n/a |
 | tutorials | local + CI | 21 | 21 | 21 | 0 | 0 | 0 | n/a |
 | full-stack smoke (Docker Compose, real containers, real Ollama embeddings) | CI | 21 assertions | 21 | 21 | 0 | 0 | 0 | n/a |
-| **Total** | | **585** | **572** | **572** | **0** | **13** | **0** | |
+| **Total** | | **629** | **615** | **615** | **0** | **14** | **0** | |
 
-Locally the ai-engine suite ran 303 passed / 13 skipped: the 3 extra local skips are the 2 Neo4j integration tests (no Neo4j in the sandbox) and 1 test that needs an admin database URL. All three ran and passed in CI.
+Locally the ai-engine suite ran 335 passed / 14 skipped (the Neo4j and admin-database tests skip without those services).
+
+## What the v0.10 multimodal tests prove
+- **Unit (19):** image cleaning (metadata stripped, JPEG → PNG), 6 rejections (decompression bomb and oversized side refused from the header, garbage, truncated, not an image, empty), size floor and format allow-list, animated GIF and downscaling; the sandbox (timeout, a 900 MB allocation killed by a 256 MB cap, missing tool, no secrets in the environment); OCR TSV parsing; real OCR of an image and of a rendered scanned page; table detection and DOCX/PDF table sections; long tables chunked with the header repeated and no row lost; image detection by content (SVG and mismatches refused); DOCX images; image messages for providers; description cleaning.
+- **Integration (13), real PostgreSQL + real Tesseract/Poppler, scripted vision model:** scanned PDF OCR'd with its page image (served PNG with nosniff and sandbox CSP) and cited as OCR; OCR off → `no_text`; image upload OCR'd and described, labelled in the prompt with the system rule; text inside an image stays data; DOCX table chunks found by search, embedded image OCR'd, tiny image skipped; PDF table; corrupt image and bomb fail cleanly; image without text needs a vision model; vision failure does not fail indexing; new version and delete remove old images; other tenants and wrong documents get 404; settings validated and re-indexing.
+- **Live (CI):** 6 questions answerable only from scans, tables or images; multimodal vs text-only (table in IMPLEMENTATION_STATUS); every extracted OCR text and description is printed.
+- **Gateway (1 new):** image list and image route forwarded as PNG with the sandbox CSP and nosniff; path tricks and bad ids refused.
+- **Web:** 2 unit tests (media summary, table parsing, image uploads accepted) and 3 E2E tests × 2 projects (scanned document view with page image, OCR badge and table + axe; OCR and vision settings offering only vision models; chat citations with an image description label and image).
 
 ## What the v0.9 graph tests prove
 - **Unit (34):** normalization (5 cases incl. full-width letters); relation-type sanitizing (8); validation of model output (grounded names only, unknown types, duplicates, self loops, endpoints the model forgot, `<think>` discarded, bounds, garbage); deterministic community detection; fusion; question-word stems; 8 global/non-global questions; graph evidence and grading; topic sources rendered as labelled data; Neo4j query parsing, statement scoping, errors and PostgreSQL fallback.

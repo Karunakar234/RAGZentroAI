@@ -193,3 +193,16 @@ Next.js 16.4.6 · React 19.3 · Tailwind 4.3 · TanStack Query 5.108 · Spring B
 
 **Consequences.** Extraction costs one model call per passage while indexing; quality depends on the model (measured, not assumed). Entities with the same name but different meanings are merged. A Neo4j mirror can be stale for a moment after a change, which only affects which entities are linked: passages always come from PostgreSQL.
 
+## ADR-026: Multimodal ingestion with system OCR tools in a sandbox and server-made PNGs (accepted, v0.10)
+**Context.** v0.10 reads scans, images and tables. Images are a classic attack surface (decompression bombs, parser bugs, polyglots), OCR engines are native code, and a vision model's description is generated text that could be mistaken for the document's own words.
+
+**Decision.**
+- **Tesseract and Poppler as system binaries**, not Python bindings: no compiled Python dependency, easy to update with the OS, and they run in a separate process we can limit. A launcher (`python -I -S -c …`) sets `RLIMIT_AS`, `RLIMIT_CPU`, `RLIMIT_FSIZE`, `RLIMIT_NOFILE` and `RLIMIT_CORE`, then `exec`s the tool, because `preexec_fn` is unsafe in the threaded worker. No shell, a fixed argument list, temporary files, a minimal environment and a wall-clock timeout.
+- **Pillow is the one new dependency**, for decoding with explicit limits (header checked before decoding; decompression-bomb warnings are errors) and re-encoding every image to a fresh PNG. The server stores and serves only images it made itself, as `image/png` with `nosniff` and a sandbox CSP. The first pin (12.3.0) failed the CI dependency audit (42 advisories); 13.0.0 is used.
+- **OCR is on by default ("auto")** because it is local and only runs where there is no text layer or there are images; a vision model is **opt-in** because it costs a model call per image.
+- **Generated descriptions are labelled everywhere**: in chunk metadata (with the model), in prompts (`content="image description"` plus a system rule), in citations and in agent observations. OCR text is labelled too, with its confidence.
+- **Tables are sections with rows**: chunked by whole rows with the header repeated, so a chunk never loses its column names. PDF tables come from a layout-text heuristic (simple grids only), documented as such.
+- **Best effort, except the upload itself**: a failing tool, an unreadable embedded image or a vision error is counted in the document's `media` summary and never fails indexing; an uploaded image that cannot be read fails with a clear code.
+
+**Consequences.** The engine image grows by the OCR packages. OCR quality depends on scan quality and language data (English is installed; others need `tesseract-ocr-<lang>`). PDF tables with merged cells or no column gaps are read as text. Image descriptions from small models can be wrong (CI's `moondream` called a white background "a flag"); they are labelled so readers can judge them.
+

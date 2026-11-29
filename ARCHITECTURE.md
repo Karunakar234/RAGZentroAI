@@ -108,6 +108,19 @@ global question ("main themes"): topic summaries (label propagation + model summ
 PostgreSQL is the source of truth; Neo4j, when configured, only answers traversal (link, relations) and
 falls back to PostgreSQL on any error. See ADR-025.
 
+## Multimodal ingestion (v0.10)
+```
+extract (text, tables as rows, empty pages kept) ─▶ media stage (pdf/docx/image):
+  scanned page? ─▶ pdftoppm (sandbox) ─▶ Pillow clean ─▶ asset(page) ─▶ tesseract (sandbox) ─▶ OCR section
+  images (upload, PDF, DOCX) ─▶ Pillow clean (limits, re-encode PNG) ─▶ asset(image)
+       ─▶ tesseract ─▶ OCR section │ vision model (opt-in) ─▶ image_description section
+  ─▶ guard (no text at all → failed: no_text) ─▶ chunk (tables by rows, header repeated) ─▶ embed ─▶ store
+     (chunks, assets and the previous version's asset removal in one transaction; old files deleted after)
+sandbox: python -I -S launcher sets RLIMIT_AS/CPU/FSIZE/NOFILE/CORE ─▶ exec tool; no shell, timeout, minimal env
+prompts: content="text read by OCR…" │ content="table" │ content="image description" (+ system rule 7)
+```
+See ADR-026.
+
 ## Data model (V1)
 `organizations` → `users`, `knowledge_bases` → `documents` → `document_chunks` (embedding `vector(768)`, generated `tsvector`, `parent_chunk_id` for parent-child retrieval) and `audit_events`. Every tenant-owned table has `organization_id` and a **forced RLS policy** keyed on the session setting `app.current_org`. When the setting is missing, queries return zero rows (fail closed).
 
@@ -115,6 +128,6 @@ falls back to PostgreSQL on any error. See ADR-025.
 | Milestone | Change |
 |---|---|
 | v0.3 ✅ | Ingestion pipeline (async jobs table + worker in ai-engine), embedding batches, document versioning (see above) |
-| v0.4–v0.9 ✅ | RAG modules (chat, hybrid retrieval, routing, corrective, agent, graph), each with its own tests and benchmarks |
+| v0.4–v0.10 ✅ | RAG modules (chat, hybrid retrieval, routing, corrective, agent, graph, multimodal), each with its own tests and benchmarks |
 | v0.18 | OIDC resource server (JWT), RBAC, per-request `SET app.current_org`, audit trail |
 | v0.19 | OpenTelemetry tracing, Prometheus metrics, Grafana dashboards, Langfuse |
