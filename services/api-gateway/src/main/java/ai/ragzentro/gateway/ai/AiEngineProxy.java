@@ -54,10 +54,19 @@ public class AiEngineProxy {
 
     public void forward(String method, String enginePath, byte[] body, UUID organizationId, HttpServletResponse out)
             throws IOException {
+        forwardAs(method, enginePath, body, organizationId, null, out);
+    }
+
+    /**
+     * Like {@link #forward} and also names the authenticated actor (a credential label, never a secret) in
+     * {@code X-Actor}, for audit records such as who approved an agent action.
+     */
+    public void forwardAs(String method, String enginePath, byte[] body, UUID organizationId, String actor,
+                          HttpServletResponse out) throws IOException {
         boolean hasBody = body != null && body.length > 0;
         forward(method, enginePath,
             hasBody ? HttpRequest.BodyPublishers.ofByteArray(body) : HttpRequest.BodyPublishers.noBody(),
-            hasBody ? "application/json" : null, organizationId, out);
+            hasBody ? "application/json" : null, organizationId, actor, out);
     }
 
     /**
@@ -69,11 +78,11 @@ public class AiEngineProxy {
                               HttpServletResponse out) throws IOException {
         HttpRequest.BodyPublisher publisher = HttpRequest.BodyPublishers.fromPublisher(
             HttpRequest.BodyPublishers.ofInputStream(() -> body), length);
-        forward("POST", enginePath, publisher, "application/octet-stream", organizationId, out);
+        forward("POST", enginePath, publisher, "application/octet-stream", organizationId, null, out);
     }
 
     private void forward(String method, String enginePath, HttpRequest.BodyPublisher publisher, String contentType,
-                         UUID organizationId, HttpServletResponse out) throws IOException {
+                         UUID organizationId, String actor, HttpServletResponse out) throws IOException {
         HttpRequest.Builder req = HttpRequest.newBuilder(URI.create(config.baseUrl() + enginePath))
             .timeout(config.requestTimeout())
             .header("Accept", "application/json, text/event-stream")
@@ -81,6 +90,9 @@ public class AiEngineProxy {
             .method(method, publisher);
         if (contentType != null) {
             req.header("Content-Type", contentType);
+        }
+        if (actor != null) {
+            req.header("X-Actor", actor);
         }
         String correlationId = MDC.get(CorrelationIdFilter.MDC_KEY);
         if (correlationId != null) {
