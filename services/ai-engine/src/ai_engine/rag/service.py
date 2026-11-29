@@ -23,6 +23,8 @@ from uuid import UUID
 from ai_engine.corrective.grading import Grader
 from ai_engine.corrective.verify import verify
 from ai_engine.corrective.web import SearxngSearch, WebSearchError
+from ai_engine.data.query import ask as ask_data
+from ai_engine.data.store import DataStore
 from ai_engine.graph.store import GraphStore
 from ai_engine.llm.errors import ProviderError
 from ai_engine.llm.service import ModelService, sse
@@ -70,6 +72,7 @@ class ChatTurn:
     max_retries: int = 1
     verify: str = "lexical"  # "off" | "lexical" | "model"
     web_fallback: bool = False
+    data: str = "auto"  # "off" | "auto": also query the knowledge base's tables (v0.11)
 
 
 def parse_sse(chunk: str) -> tuple[str, dict[str, Any]]:
@@ -90,7 +93,9 @@ class RagService:
         models: ModelService,
         web: SearxngSearch | None = None,
         graph: GraphStore | None = None,
+        data: DataStore | None = None,
     ) -> None:
+        self.data = data
         self.retriever = retriever
         self.conversations = conversations
         self.models = models
@@ -255,12 +260,44 @@ class RagService:
             for i, h in enumerate(hits, start=1)
         ]
         sources = fit_sources(sources, turn.context_budget_tokens)
-        if not sources and turn.web_fallback and self.web is not None:
+        data_sources, info["data"] = await self._data_sources(org, turn, plan, cid)
+        if not sources and not data_sources and turn.web_fallback and self.web is not None:
             sources = await self._web_sources(plan.queries[0], trace)
+        sources = data_sources + sources  # an exact query result first, then passages
         trace["ms"] = int((time.perf_counter() - started) * 1000)
         info["knowledge_bases"] = [{"id": str(kb["id"]), "name": kb["name"]} for kb in kbs]
         info["corrective"] = trace
         return sources, info
+
+    async def _data_sources(
+        self, org: UUID, turn: ChatTurn, plan: QueryPlan, cid: str
+    ) -> tuple[list[Source], dict[str, Any] | None]:
+        """v0.11: when the knowledge bases have tables, ask the model for one SQL query and run it in the
+        sandbox. The result is an untrusted source like any other, shown with its SQL."""
+        if turn.data != "auto" or self.data is None:
+            return [], None
+        kb_ids = [kb["id"] for kb in [turn.knowledge_base, *turn.extra_knowledge_bases]]
+        if not await self.data.has_tables(org, kb_ids):
+            return [], None
+        answer = await ask_data(self.data, self.models, org, kb_ids, plan.queries[0], turn.model, cid)
+        if not answer.used or answer.result is None or not answer.result.rows:
+            return [], answer.public()
+        source = Source(
+            id="D1",
+            chunk_id="",
+            document_id="",
+            document_version=0,
+            title="Query result: " + ", ".join(answer.result.tables or answer.tables),
+            chunk_index=0,
+            page=None,
+            headings=[],
+            content=answer.rendered(),
+            score=1.0,
+            kind="data",
+            grade="rows returned by a SQL query over your tables",
+            sql=answer.sql,
+        )
+        return [source], answer.public()
 
     async def _topic_sources(self, org: UUID, turn: ChatTurn) -> list[Source]:
         """Community summaries of the knowledge base(s), each citing the passages it was written from."""

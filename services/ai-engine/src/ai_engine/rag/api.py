@@ -58,6 +58,7 @@ class ChatIn(BaseModel):
     max_retries: int = Field(default=1, ge=0, le=2)
     verify: Literal["off", "lexical", "model"] = "lexical"
     web_fallback: bool = False  # also needs RAGZ_WEB_SEARCH_URL on the server
+    data: Literal["off", "auto"] = "auto"  # query the knowledge base's tables (v0.11)
 
     @field_validator("model")
     @classmethod
@@ -120,6 +121,7 @@ def build_rag_router(require_token: Any) -> APIRouter:
             max_retries=body.max_retries,
             verify=body.verify,
             web_fallback=body.web_fallback,
+            data=body.data,
         )
         if (body.strategy or kb["retrieval_strategy"]) == "hybrid_rerank" and not kb["rerank_model"]:
             return problem(

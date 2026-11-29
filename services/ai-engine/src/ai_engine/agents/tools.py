@@ -9,6 +9,10 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, ValidationError
 
+from ai_engine.data.engine import QueryRefused, render_result
+from ai_engine.data.query import execute as execute_sql
+from ai_engine.data.sqlgen import describe_tables
+from ai_engine.data.store import DataStore
 from ai_engine.ingestion.store import IngestionStore
 from ai_engine.rag.prompt import neutralize
 from ai_engine.retrieval.retriever import Params, Retriever, Target, is_evidence, search_many
@@ -35,6 +39,10 @@ class ReadInput(BaseModel):
 
 class WebInput(BaseModel):
     query: str = Field(min_length=2, max_length=300)
+
+
+class QueryInput(BaseModel):
+    sql: str = Field(min_length=6, max_length=5000)
 
 
 @dataclass
@@ -111,7 +119,9 @@ class Toolbox:
         min_score: float,
         cid: str,
         web: Any = None,
+        data: DataStore | None = None,
     ) -> None:
+        self.data = data
         self.org, self.kb, self.retriever, self.ingestion = org, kb, retriever, ingestion
         self.min_score, self.cid, self.web = min_score, cid, web
         self.passage_counter = 0
@@ -144,6 +154,20 @@ class Toolbox:
                 "Search the public web (only when documents lack the answer).",
                 WebInput,
                 self._web,
+            )
+
+        if data is not None:
+            self.tools["list_tables"] = Tool(
+                "list_tables",
+                "List the knowledge base's data tables with their columns, types and sample values.",
+                ListInput,
+                self._tables,
+            )
+            self.tools["query_data"] = Tool(
+                "query_data",
+                "Run ONE read-only SQLite SELECT over those tables (call list_tables first).",
+                QueryInput,
+                self._query,
             )
 
     def register(self, tool: Tool) -> None:
@@ -215,6 +239,46 @@ class Toolbox:
         if not evidence:
             return ToolResult("No passages at that offset.")
         return ToolResult(self._number(evidence), evidence)
+
+    async def _tables(self, args: ListInput) -> ToolResult:
+        assert self.data is not None
+        tables = await self.data.queryable(self.org, [self.kb["id"]])
+        if not tables:
+            return ToolResult("The knowledge base has no queryable tables.")
+        return ToolResult(neutralize(describe_tables(tables), "observation"))
+
+    async def _query(self, args: QueryInput) -> ToolResult:
+        """The SQL is checked and run only in the sandbox (data/engine.py); a refusal is an observation."""
+        assert self.data is not None
+        try:
+            result = await execute_sql(self.data, self.org, [self.kb["id"]], args.sql)
+        except QueryRefused as exc:
+            return ToolResult(f"Query refused ({exc.code}): {neutralize(exc.message, 'observation')}")
+        table = render_result(result)
+        evidence = (
+            [
+                {
+                    "kind": "data",
+                    "chunk_id": "",
+                    "document_id": "",
+                    "document_version": 0,
+                    "title": "Query result: " + ", ".join(result.tables),
+                    "chunk_index": 0,
+                    "page": None,
+                    "headings": [],
+                    "content": table[:EVIDENCE_CHARS],
+                    "score": 1.0,
+                    "knowledge_base_id": str(self.kb["id"]),
+                    "url": None,
+                    "modality": "text",
+                    "asset_id": None,
+                    "sql": result.sql,
+                }
+            ]
+            if result.rows
+            else []
+        )
+        return ToolResult(f"{len(result.rows)} row(s):\n{neutralize(table[:4000], 'observation')}", evidence)
 
     async def _web(self, args: WebInput) -> ToolResult:
         try:

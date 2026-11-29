@@ -435,6 +435,59 @@ BEGIN
   END IF;
 END $$;
 
+-- 25. structured data is tenant-isolated, names are identifiers, rows follow their table
+SET app.current_org = '00000000-0000-0000-0000-00000000000a';
+INSERT INTO data_sources (id, organization_id, knowledge_base_id, name, kind)
+  VALUES ('00000000-0000-0000-0000-0000000000d1', '00000000-0000-0000-0000-00000000000a',
+          '00000000-0000-0000-0000-0000000000a1', 'sales.csv', 'upload');
+INSERT INTO data_tables (id, organization_id, source_id, sql_name, original_name, columns, row_count)
+  VALUES ('00000000-0000-0000-0000-0000000000d2', '00000000-0000-0000-0000-00000000000a',
+          '00000000-0000-0000-0000-0000000000d1', 'sales', 'sales.csv', '[]', 1);
+INSERT INTO data_rows (organization_id, table_id, row_no, cells)
+  VALUES ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000d2', 0, '["a", 1]');
+DO $$
+BEGIN
+  BEGIN
+    INSERT INTO data_tables (organization_id, source_id, sql_name, original_name, columns)
+      VALUES ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000d1', 'x; DROP TABLE y', 'x', '[]');
+    RAISE EXCEPTION 'non-identifier table name accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO data_sources (organization_id, knowledge_base_id, name, kind)
+      VALUES ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a1', 'db', 'postgres');
+    RAISE EXCEPTION 'postgres source without a connection accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+END $$;
+SET app.current_org = '00000000-0000-0000-0000-00000000000b';
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM data_sources) + (SELECT count(*) FROM data_tables) + (SELECT count(*) FROM data_rows) <> 0 THEN
+    RAISE EXCEPTION 'tenant B can see tenant A data';
+  END IF;
+  BEGIN
+    INSERT INTO data_rows (organization_id, table_id, row_no, cells)
+      VALUES ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000000d2', 5, '[]');
+    RAISE EXCEPTION 'row attached to a foreign table';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO data_sources (organization_id, knowledge_base_id, name, kind)
+      VALUES ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000000a1', 'x', 'upload');
+    RAISE EXCEPTION 'source attached to a foreign knowledge base';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  END;
+END $$;
+SET app.current_org = '00000000-0000-0000-0000-00000000000a';
+DELETE FROM data_sources WHERE id = '00000000-0000-0000-0000-0000000000d1';
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM data_rows) + (SELECT count(*) FROM data_tables) <> 0 THEN
+    RAISE EXCEPTION 'data outlived its source';
+  END IF;
+END $$;
+
 -- 18. conversations and messages are tenant-isolated, and cascade with their knowledge base
 SET app.current_org = '00000000-0000-0000-0000-00000000000a';
 INSERT INTO conversations (id, organization_id, knowledge_base_id, title, model)

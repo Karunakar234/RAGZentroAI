@@ -27,8 +27,8 @@ class EncryptedSecret:
     hint: str
 
 
-def _aad(organization_id: UUID, provider_name: str) -> bytes:
-    return f"ragz:provider-key:{organization_id}:{provider_name}".encode()
+def _aad(organization_id: UUID, provider_name: str, purpose: str = "provider-key") -> bytes:
+    return f"ragz:{purpose}:{organization_id}:{provider_name}".encode()
 
 
 def hint_for(secret: str) -> str:
@@ -46,17 +46,30 @@ class SecretBox:
     def available(self) -> bool:
         return self._aes is not None
 
-    def encrypt(self, plaintext: str, organization_id: UUID, provider_name: str) -> EncryptedSecret:
+    def encrypt(
+        self, plaintext: str, organization_id: UUID, provider_name: str, purpose: str = "provider-key"
+    ) -> EncryptedSecret:
+        """`purpose` + organization + name are bound as associated data: a ciphertext cannot be moved to
+        another organization, record or kind of secret."""
         if self._aes is None:
             raise SecretsUnavailable
         nonce = os.urandom(12)
-        ct = self._aes.encrypt(nonce, plaintext.encode(), _aad(organization_id, provider_name))
+        ct = self._aes.encrypt(nonce, plaintext.encode(), _aad(organization_id, provider_name, purpose))
         return EncryptedSecret(ct, nonce, hint_for(plaintext))
 
-    def decrypt(self, ciphertext: bytes, nonce: bytes, organization_id: UUID, provider_name: str) -> str:
+    def decrypt(
+        self,
+        ciphertext: bytes,
+        nonce: bytes,
+        organization_id: UUID,
+        provider_name: str,
+        purpose: str = "provider-key",
+    ) -> str:
         if self._aes is None:
             raise SecretsUnavailable
         try:
-            return self._aes.decrypt(nonce, ciphertext, _aad(organization_id, provider_name)).decode()
+            return self._aes.decrypt(
+                nonce, ciphertext, _aad(organization_id, provider_name, purpose)
+            ).decode()
         except InvalidTag as exc:
             raise SecretDecryptionError from exc

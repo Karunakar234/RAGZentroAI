@@ -23,6 +23,8 @@ from ai_engine.agents.store import AgentStore
 from ai_engine.agents.tools import Tool
 from ai_engine.config import Settings, get_settings
 from ai_engine.corrective.web import SearxngSearch
+from ai_engine.data.api import DataContext, build_data_router
+from ai_engine.data.store import DataStore
 from ai_engine.db import Database
 from ai_engine.graph.api import GraphContext, build_graph_router
 from ai_engine.graph.communities import CommunityBuilder
@@ -137,6 +139,7 @@ def create_app(
             app.state.rag = None
             app.state.agents = None
             app.state.graph = None
+            app.state.data = None
             if db is not None:
                 ingestion_store = IngestionStore(db)
                 graph_store = GraphStore(db)
@@ -184,6 +187,16 @@ def create_app(
                     max_attempts=settings.ingestion_max_attempts,
                     mirror=mirror,
                 )
+                data_store = DataStore(db)
+                app.state.data = DataContext(
+                    store=data_store,
+                    ingestion=ingestion_store,
+                    models=app.state.llm.service,
+                    box=box,
+                    platform_dsn=settings.database_url.get_secret_value(),
+                    allow_private=allow_private,
+                    resolver=resolver,
+                )
                 conversations = ConversationStore(db)
                 web = (
                     SearxngSearch(settings.web_search_url, llm_client, resolver, allow_private)
@@ -192,7 +205,12 @@ def create_app(
                 )
                 app.state.rag = RagContext(
                     service=RagService(
-                        retriever, conversations, app.state.llm.service, web=web, graph=graph_store
+                        retriever,
+                        conversations,
+                        app.state.llm.service,
+                        web=web,
+                        graph=graph_store,
+                        data=data_store,
                     ),
                     conversations=conversations,
                     ingestion=ingestion_store,
@@ -210,6 +228,7 @@ def create_app(
                         app.state.llm.service,
                         web=web,
                         extra_tools=agent_tools,
+                        data=data_store,
                     ),
                     store=agent_store,
                     ingestion=ingestion_store,
@@ -292,6 +311,7 @@ def create_app(
     app.include_router(build_rag_router(require_internal_token))
     app.include_router(build_agent_router(require_internal_token))
     app.include_router(build_graph_router(require_internal_token))
+    app.include_router(build_data_router(require_internal_token))
     return app
 
 

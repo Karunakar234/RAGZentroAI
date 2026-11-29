@@ -1,0 +1,13 @@
+{
+  "description": "Text-to-SQL questions over two uploaded tables (orders.csv, products.csv), generated deterministically by tests/test_data_eval_live.py. Each expected value is computed from the data with Python, not written by hand. 'answer' is the value the chat answer must contain.",
+  "questions": [
+    {"id": "count", "question": "How many orders are there in total?", "gold": "count_orders"},
+    {"id": "sum-region", "question": "What is the total quantity ordered in the west region?", "gold": "qty_west"},
+    {"id": "max-region", "question": "Which region has the highest total quantity?", "gold": "top_region"},
+    {"id": "avg-price", "question": "What is the average unit price of all products?", "gold": "avg_price"},
+    {"id": "filter-month", "question": "How many orders were placed in March?", "gold": "orders_march"},
+    {"id": "join-category", "question": "What is the total quantity ordered of products in the tools category?", "gold": "qty_tools"},
+    {"id": "cheapest", "question": "Which product has the lowest unit price?", "gold": "cheapest"},
+    {"id": "distinct", "question": "How many different regions appear in the orders?", "gold": "n_regions"}
+  ]
+}
