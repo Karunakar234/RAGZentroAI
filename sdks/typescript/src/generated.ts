@@ -4,7 +4,213 @@ import type { Requester } from "./core.ts";
 
 export function operations(r: Requester) {
   return {
+    agents: {
+      /** GET /api/v1/agent-runs — List agent runs, most recent first, optionally for one knowledge base */
+      list: (query?: { "knowledge_base_id"?: string | number | boolean; "limit"?: string | number | boolean }) => r.request("GET", `/api/v1/agent-runs`, { query }),
+      /** GET /api/v1/agent-runs/{id} — An agent run with its steps (tool, input, observation), usage, approvals and answer */
+      get: (id: string) => r.request("GET", `/api/v1/agent-runs/${encodeURIComponent(id)}`),
+      /** DELETE /api/v1/agent-runs/{id} — Delete an agent run and its history */
+      delete: (id: string) => r.request("DELETE", `/api/v1/agent-runs/${encodeURIComponent(id)}`),
+      /** POST /api/v1/agent-runs/{id}/approvals/{approvalId} — Approve or deny the pending action of a run ({"approve": true|false}); the run then continues. The decision is recorded with the caller's credential label */
+      decide: (id: string, approvalId: string, body?: unknown) => r.request("POST", `/api/v1/agent-runs/${encodeURIComponent(id)}/approvals/${encodeURIComponent(approvalId)}`, { body }),
+      /** POST /api/v1/knowledge-bases/{id}/agent-runs — Start an agent run. Server-Sent Events by default: run, step (one per action), approval (when an action needs a person), answer, done (the run with its usage). Set "stream": false for one JSON result */
+      start: (id: string, body?: unknown) => r.request("POST", `/api/v1/knowledge-bases/${encodeURIComponent(id)}/agent-runs`, { body }),
+    },
+    apiKeys: {
+      /** GET /api/v1/api-keys — List the organization's API keys (never their secrets) */
+      list: () => r.request("GET", `/api/v1/api-keys`),
+      /** POST /api/v1/api-keys — Create an API key. The response holds the key once; store it now, it cannot be shown again */
+      create: (body?: unknown) => r.request("POST", `/api/v1/api-keys`, { body }),
+      /** DELETE /api/v1/api-keys/{id} — Revoke an API key. Requests using it fail from now on */
+      revoke: (id: string) => r.request("DELETE", `/api/v1/api-keys/${encodeURIComponent(id)}`),
+    },
+    models: {
+      /** POST /api/v1/chat/completions — Chat completion. Set "stream": true for Server-Sent Events (start, delta, done, error) */
+      chat: (body?: unknown) => r.request("POST", `/api/v1/chat/completions`, { body }),
+      /** POST /api/v1/embeddings — Create embeddings */
+      embeddings: (body?: unknown) => r.request("POST", `/api/v1/embeddings`, { body }),
+      /** GET /api/v1/models — List models from every configured provider, with capabilities and provider status */
+      models: () => r.request("GET", `/api/v1/models`),
+      /** GET /api/v1/providers — List model providers (API keys are never returned) */
+      providers: () => r.request("GET", `/api/v1/providers`),
+      /** POST /api/v1/providers — Register a provider; the API key is encrypted at rest */
+      createProvider: (body?: unknown) => r.request("POST", `/api/v1/providers`, { body }),
+      /** PATCH /api/v1/providers/{id} — Edit a provider in place: base URL, enabled, prices, replace or clear the API key (the name and kind cannot change) */
+      updateProvider: (id: string, body?: unknown) => r.request("PATCH", `/api/v1/providers/${encodeURIComponent(id)}`, { body }),
+      /** DELETE /api/v1/providers/{id} — Delete a provider */
+      deleteProvider: (id: string) => r.request("DELETE", `/api/v1/providers/${encodeURIComponent(id)}`),
+      /** GET /api/v1/usage/summary — Token usage and cost per model (measured vs estimated is flagged) */
+      usage: (query?: { "days"?: string | number | boolean }) => r.request("GET", `/api/v1/usage/summary`, { query }),
+    },
+    connectors: {
+      /** GET /api/v1/connector-options — Connector kinds and the folders this platform shares */
+      options: () => r.request("GET", `/api/v1/connector-options`),
+      /** GET /api/v1/connectors/{id} — A connector with its recent syncs */
+      get: (id: string) => r.request("GET", `/api/v1/connectors/${encodeURIComponent(id)}`),
+      /** PATCH /api/v1/connectors/{id} — Rename, change settings, or replace/clear the credential */
+      update: (id: string, body?: unknown) => r.request("PATCH", `/api/v1/connectors/${encodeURIComponent(id)}`, { body }),
+      /** DELETE /api/v1/connectors/{id} — Delete a connector (?delete_documents=true also deletes the documents it synced) */
+      delete: (id: string, query?: { "delete_documents"?: string | number | boolean }) => r.request("DELETE", `/api/v1/connectors/${encodeURIComponent(id)}`, { query }),
+      /** GET /api/v1/connectors/{id}/items — The connector's items: what was synced, skipped or failed, and why */
+      items: (id: string, query?: { "limit"?: string | number | boolean }) => r.request("GET", `/api/v1/connectors/${encodeURIComponent(id)}/items`, { query }),
+      /** POST /api/v1/connectors/{id}/sync — Start a sync (202); one sync per connector runs at a time */
+      sync: (id: string, body?: unknown) => r.request("POST", `/api/v1/connectors/${encodeURIComponent(id)}/sync`, { body }),
+      /** GET /api/v1/knowledge-bases/{id}/connectors — Connectors of a knowledge base with their last sync */
+      list: (id: string) => r.request("GET", `/api/v1/knowledge-bases/${encodeURIComponent(id)}/connectors`),
+      /** POST /api/v1/knowledge-bases/{id}/connectors — Add a connector ({name, kind: web|github|folder, config, credential?}); credentials are stored encrypted and never returned */
+      create: (id: string, body?: unknown) => r.request("POST", `/api/v1/knowledge-bases/${encodeURIComponent(id)}/connectors`, { body }),
+    },
+    chat: {
+      /** GET /api/v1/conversations — List conversations, most recent first, optionally for one knowledge base */
+      list: (query?: { "knowledge_base_id"?: string | number | boolean; "limit"?: string | number | boolean }) => r.request("GET", `/api/v1/conversations`, { query }),
+      /** GET /api/v1/conversations/{id} — A conversation with its messages, standalone queries and citations */
+      get: (id: string) => r.request("GET", `/api/v1/conversations/${encodeURIComponent(id)}`),
+      /** PATCH /api/v1/conversations/{id} — Rename a conversation ({"title": "..."}) */
+      rename: (id: string, body?: unknown) => r.request("PATCH", `/api/v1/conversations/${encodeURIComponent(id)}`, { body }),
+      /** DELETE /api/v1/conversations/{id} — Delete a conversation and its messages */
+      delete: (id: string) => r.request("DELETE", `/api/v1/conversations/${encodeURIComponent(id)}`),
+      /** GET /api/v1/conversations/{id}/export — Download a conversation as Markdown (default) or JSON, with each answer's sources */
+      export: (id: string, query?: { "format"?: string | number | boolean }) => r.request("GET", `/api/v1/conversations/${encodeURIComponent(id)}/export`, { query }),
+      /** POST /api/v1/knowledge-bases/{id}/chat — Ask a question about a knowledge base. Server-Sent Events by default: retrieval (sources), start, delta, done (status, citations) or error. Set "stream": false for one JSON result */
+      chat: (id: string, body?: unknown) => r.request("POST", `/api/v1/knowledge-bases/${encodeURIComponent(id)}/chat`, { body }),
+    },
+    structuredData: {
+      /** DELETE /api/v1/data-sources/{sourceId} — Delete a data source with its tables and rows (the stored connection is deleted too) */
+      delete: (sourceId: string) => r.request("DELETE", `/api/v1/data-sources/${encodeURIComponent(sourceId)}`),
+      /** POST /api/v1/data-sources/{sourceId}/sync — Re-import a PostgreSQL source's tables (allow-lists are kept) */
+      sync: (sourceId: string, body?: unknown) => r.request("POST", `/api/v1/data-sources/${encodeURIComponent(sourceId)}/sync`, { body }),
+      /** PATCH /api/v1/data-tables/{tableId} — Allow-list: enable or disable a table, allow or hide columns ({"enabled": bool, "columns": {"name": bool}}) */
+      updateTable: (tableId: string, body?: unknown) => r.request("PATCH", `/api/v1/data-tables/${encodeURIComponent(tableId)}`, { body }),
+      /** GET /api/v1/data-tables/{tableId}/rows — Preview a table's first rows (all columns, for reviewing the allow-list) */
+      rows: (tableId: string, query?: { "limit"?: string | number | boolean }) => r.request("GET", `/api/v1/data-tables/${encodeURIComponent(tableId)}/rows`, { query }),
+      /** POST /api/v1/knowledge-bases/{id}/data-query — Run one read-only SELECT ({"sql"}) or a question ({"question", "model"}) over the allow-listed tables, in the sandbox */
+      query: (id: string, body?: unknown) => r.request("POST", `/api/v1/knowledge-bases/${encodeURIComponent(id)}/data-query`, { body }),
+      /** GET /api/v1/knowledge-bases/{id}/data-sources — Data sources of a knowledge base with their tables and column allow-lists */
+      list: (id: string) => r.request("GET", `/api/v1/knowledge-bases/${encodeURIComponent(id)}/data-sources`),
+      /** POST /api/v1/knowledge-bases/{id}/data-sources/postgres — Import a read-only snapshot of chosen PostgreSQL tables and columns ({"name", "connection", "tables": [{"schema", "table", "columns"}]}) */
+      connect: (id: string, body?: unknown) => r.request("POST", `/api/v1/knowledge-bases/${encodeURIComponent(id)}/data-sources/postgres`, { body }),
+      /** POST /api/v1/knowledge-bases/{id}/data-sources/postgres/discover — List the tables and columns a read-only PostgreSQL role can read ({"connection": ...}) */
+      discover: (id: string, body?: unknown) => r.request("POST", `/api/v1/knowledge-bases/${encodeURIComponent(id)}/data-sources/postgres/discover`, { body }),
+      /** POST /api/v1/knowledge-bases/{id}/data-sources/upload — Upload a CSV, TSV or XLSX file (raw bytes, ?filename=..., optional &name=...); every sheet becomes a table */
+      upload: (id: string, body?: unknown, query?: { "filename"?: string | number | boolean; "name"?: string | number | boolean }) => r.request("POST", `/api/v1/knowledge-bases/${encodeURIComponent(id)}/data-sources/upload`, { body, query }),
+    },
+    knowledge: {
+      /** GET /api/v1/documents/{id} — Document details: status, versions and recent ingestion jobs */
+      document: (id: string) => r.request("GET", `/api/v1/documents/${encodeURIComponent(id)}`),
+      /** DELETE /api/v1/documents/{id} — Delete a document, its chunks, versions and stored files */
+      deleteDocument: (id: string) => r.request("DELETE", `/api/v1/documents/${encodeURIComponent(id)}`),
+      /** GET /api/v1/documents/{id}/assets — Images of a document: scanned pages and embedded or uploaded images (v0.10) */
+      assets: (id: string) => r.request("GET", `/api/v1/documents/${encodeURIComponent(id)}/assets`),
+      /** GET /api/v1/documents/{id}/assets/{assetId} — One image as PNG (always re-encoded by the server; served with nosniff and a sandbox CSP) */
+      asset: (id: string, assetId: string) => r.request("GET", `/api/v1/documents/${encodeURIComponent(id)}/assets/${encodeURIComponent(assetId)}`),
+      /** GET /api/v1/documents/{id}/chunks — The indexed chunks of a document, in order */
+      chunks: (id: string, query?: { "limit"?: string | number | boolean; "offset"?: string | number | boolean }) => r.request("GET", `/api/v1/documents/${encodeURIComponent(id)}/chunks`, { query }),
+      /** POST /api/v1/documents/{id}/reindex — Queue the document for re-indexing */
+      reindex: (id: string, body?: unknown) => r.request("POST", `/api/v1/documents/${encodeURIComponent(id)}/reindex`, { body }),
+      /** GET /api/v1/knowledge-bases — List knowledge bases with document and chunk counts */
+      list: () => r.request("GET", `/api/v1/knowledge-bases`),
+      /** POST /api/v1/knowledge-bases — Create a knowledge base; the embedding model is probed to fix the vector size */
+      create: (body?: unknown) => r.request("POST", `/api/v1/knowledge-bases`, { body }),
+      /** GET /api/v1/knowledge-bases/{id} — Get a knowledge base */
+      get: (id: string) => r.request("GET", `/api/v1/knowledge-bases/${encodeURIComponent(id)}`),
+      /** PATCH /api/v1/knowledge-bases/{id} — Update a knowledge base: name, description, retrieval settings (strategy, weights, rerank model, language) or embedding model. Changing the embedding model or language re-indexes every document */
+      update: (id: string, body?: unknown) => r.request("PATCH", `/api/v1/knowledge-bases/${encodeURIComponent(id)}`, { body }),
+      /** DELETE /api/v1/knowledge-bases/{id} — Delete a knowledge base with all its documents, chunks and stored files */
+      delete: (id: string) => r.request("DELETE", `/api/v1/knowledge-bases/${encodeURIComponent(id)}`),
+      /** GET /api/v1/knowledge-bases/{id}/documents — List documents with their latest ingestion job */
+      documents: (id: string) => r.request("GET", `/api/v1/knowledge-bases/${encodeURIComponent(id)}/documents`),
+      /** POST /api/v1/knowledge-bases/{id}/documents — Upload a document (raw bytes, application/octet-stream, ?filename=...). Returns 202 with the queued job, or 200 when identical content already exists */
+      upload: (id: string, body?: unknown, query?: { "filename"?: string | number | boolean }) => r.request("POST", `/api/v1/knowledge-bases/${encodeURIComponent(id)}/documents`, { body, query }),
+      /** POST /api/v1/knowledge-bases/{id}/search — Semantic search preview over a knowledge base (full RAG arrives in v0.4) */
+      search: (id: string, body?: unknown) => r.request("POST", `/api/v1/knowledge-bases/${encodeURIComponent(id)}/search`, { body }),
+    },
+    system: {
+      /** GET /api/v1/health — Platform health */
+      health: () => r.request("GET", `/api/v1/health`),
+    },
+    knowledgeGraph: {
+      /** GET /api/v1/knowledge-bases/{id}/graph — Graph size: entities, relations, topic summaries and per-document extraction status */
+      stats: (id: string) => r.request("GET", `/api/v1/knowledge-bases/${encodeURIComponent(id)}/graph`),
+      /** GET /api/v1/knowledge-bases/{id}/graph/communities — Topic summaries (communities of related entities), each with the passages it cites */
+      communities: (id: string) => r.request("GET", `/api/v1/knowledge-bases/${encodeURIComponent(id)}/graph/communities`),
+      /** POST /api/v1/knowledge-bases/{id}/graph/communities — Rebuild the topic summaries with the graph model (or {"model": ...}) */
+      build: (id: string, body?: unknown) => r.request("POST", `/api/v1/knowledge-bases/${encodeURIComponent(id)}/graph/communities`, { body }),
+      /** GET /api/v1/knowledge-bases/{id}/graph/entities — Entities, most connected first, optionally filtered by name */
+      entities: (id: string, query?: { "limit"?: string | number | boolean; "q"?: string | number | boolean }) => r.request("GET", `/api/v1/knowledge-bases/${encodeURIComponent(id)}/graph/entities`, { query }),
+      /** GET /api/v1/knowledge-bases/{id}/graph/entities/{entityId} — An entity with its relations (each with the passages stating it) and its mentions */
+      entity: (id: string, entityId: string) => r.request("GET", `/api/v1/knowledge-bases/${encodeURIComponent(id)}/graph/entities/${encodeURIComponent(entityId)}`),
+    },
+    multiAgent: {
+      /** POST /api/v1/knowledge-bases/{id}/orchestrations — Start a multi-agent run. Server-Sent Events: orchestration, plan, agent, step, approval, verifier, answer (with the agent behind each citation), done. Set "review_plan": true to stop after planning */
+      start: (id: string, body?: unknown) => r.request("POST", `/api/v1/knowledge-bases/${encodeURIComponent(id)}/orchestrations`, { body }),
+      /** GET /api/v1/orchestrations — List multi-agent runs, most recent first, optionally for one knowledge base */
+      list: (query?: { "knowledge_base_id"?: string | number | boolean; "limit"?: string | number | boolean }) => r.request("GET", `/api/v1/orchestrations`, { query }),
+      /** GET /api/v1/orchestrations/{id} — The execution tree: plan, usage, answer and every agent with its steps */
+      get: (id: string) => r.request("GET", `/api/v1/orchestrations/${encodeURIComponent(id)}`),
+      /** DELETE /api/v1/orchestrations/{id} — Delete a multi-agent run with all its agents' history */
+      delete: (id: string) => r.request("DELETE", `/api/v1/orchestrations/${encodeURIComponent(id)}`),
+      /** POST /api/v1/orchestrations/{id}/approvals/{approvalId} — Approve or deny the paused action of one agent; the whole run then continues */
+      decide: (id: string, approvalId: string, body?: unknown) => r.request("POST", `/api/v1/orchestrations/${encodeURIComponent(id)}/approvals/${encodeURIComponent(approvalId)}`, { body }),
+      /** POST /api/v1/orchestrations/{id}/plan — Approve the plan as it is ({}) or replace it ({"steps": [{"role", "task"}]}); the run then starts */
+      plan: (id: string, body?: unknown) => r.request("POST", `/api/v1/orchestrations/${encodeURIComponent(id)}/plan`, { body }),
+      /** POST /api/v1/orchestrations/{id}/resume — Continue a run that was interrupted (e.g. by a restart); finished steps are kept */
+      resume: (id: string, body?: unknown) => r.request("POST", `/api/v1/orchestrations/${encodeURIComponent(id)}/resume`, { body }),
+      /** POST /api/v1/orchestrations/{id}/stop — Stop a run before its next step */
+      stop: (id: string, body?: unknown) => r.request("POST", `/api/v1/orchestrations/${encodeURIComponent(id)}/stop`, { body }),
+    },
+    mcp: {
+      /** GET /api/v1/mcp — Not supported: no standalone streams (405) */
+      mcpGet: () => r.request("GET", `/api/v1/mcp`),
+      /** POST /api/v1/mcp — MCP endpoint (Streamable HTTP, protocol 2026-07-28 and the 2025 handshake): tools list_knowledge_bases, search_knowledge_base, ask_knowledge_base */
+      mcp: (body?: unknown) => r.request("POST", `/api/v1/mcp`, { body }),
+      /** DELETE /api/v1/mcp — Not supported: no sessions to end (405) */
+      mcpDelete: () => r.request("DELETE", `/api/v1/mcp`),
+      /** GET /api/v1/mcp-servers — MCP servers with their tools, and the local servers this platform allows */
+      list: () => r.request("GET", `/api/v1/mcp-servers`),
+      /** POST /api/v1/mcp-servers — Connect an MCP server: {name, transport: http, url, token?} or {name, transport: stdio, command_key}. Tokens are stored encrypted and never returned */
+      create: (body?: unknown) => r.request("POST", `/api/v1/mcp-servers`, { body }),
+      /** PATCH /api/v1/mcp-servers/{id} — Enable or disable a server ({"enabled": bool}) */
+      update: (id: string, body?: unknown) => r.request("PATCH", `/api/v1/mcp-servers/${encodeURIComponent(id)}`, { body }),
+      /** DELETE /api/v1/mcp-servers/{id} — Remove a server with its tools */
+      delete: (id: string) => r.request("DELETE", `/api/v1/mcp-servers/${encodeURIComponent(id)}`),
+      /** POST /api/v1/mcp-servers/{id}/refresh — Reconnect and re-list the server's tools (a changed input schema needs approval again) */
+      refresh: (id: string, body?: unknown) => r.request("POST", `/api/v1/mcp-servers/${encodeURIComponent(id)}/refresh`, { body }),
+      /** PATCH /api/v1/mcp-tools/{id} — Enable/disable a tool, or mark it read-only so agents may run it without approval ({"enabled": bool, "read_only": bool}) */
+      updateTool: (id: string, body?: unknown) => r.request("PATCH", `/api/v1/mcp-tools/${encodeURIComponent(id)}`, { body }),
+    },
+    memory: {
+      /** GET /api/v1/memories — Your memories (active; ?history=true includes replaced versions), searchable with ?q= */
+      list: (query?: { "history"?: string | number | boolean; "kind"?: string | number | boolean; "q"?: string | number | boolean }) => r.request("GET", `/api/v1/memories`, { query }),
+      /** DELETE /api/v1/memories — Delete all your memories (hard delete) */
+      deleteAll: () => r.request("DELETE", `/api/v1/memories`),
+      /** GET /api/v1/memories/export — Export all your memories (with history) and settings as JSON */
+      export: () => r.request("GET", `/api/v1/memories/export`),
+      /** PATCH /api/v1/memories/{id} — Edit a memory ({"content"}); the old text is kept as history */
+      edit: (id: string, body?: unknown) => r.request("PATCH", `/api/v1/memories/${encodeURIComponent(id)}`, { body }),
+      /** DELETE /api/v1/memories/{id} — Delete a memory and its earlier versions (hard delete) */
+      delete: (id: string) => r.request("DELETE", `/api/v1/memories/${encodeURIComponent(id)}`),
+      /** GET /api/v1/memory-settings — Whether memory is paused (nothing written) and whether memories are recalled */
+      settings: () => r.request("GET", `/api/v1/memory-settings`),
+      /** PUT /api/v1/memory-settings — Pause or resume memory, or switch recall off ({"paused": bool, "recall": bool}) */
+      saveSettings: (body?: unknown) => r.request("PUT", `/api/v1/memory-settings`, { body }),
+    },
+    prompts: {
+      /** GET /api/v1/prompts — List prompts with their latest version, optionally searched by name or description */
+      list: (query?: { "limit"?: string | number | boolean; "q"?: string | number | boolean }) => r.request("GET", `/api/v1/prompts`, { query }),
+      /** POST /api/v1/prompts — Create a prompt (version 1): name, description, template with {{variables}}, note */
+      create: (body?: unknown) => r.request("POST", `/api/v1/prompts`, { body }),
+      /** GET /api/v1/prompts/{id} — A prompt with all its versions */
+      get: (id: string) => r.request("GET", `/api/v1/prompts/${encodeURIComponent(id)}`),
+      /** PATCH /api/v1/prompts/{id} — Rename a prompt or change its description */
+      update: (id: string, body?: unknown) => r.request("PATCH", `/api/v1/prompts/${encodeURIComponent(id)}`, { body }),
+      /** DELETE /api/v1/prompts/{id} — Delete a prompt and all its versions */
+      delete: (id: string) => r.request("DELETE", `/api/v1/prompts/${encodeURIComponent(id)}`),
+      /** POST /api/v1/prompts/{id}/render — Preview a prompt rendered with values ({"variables": {...}, "version": n}) */
+      render: (id: string, body?: unknown) => r.request("POST", `/api/v1/prompts/${encodeURIComponent(id)}/render`, { body }),
+      /** POST /api/v1/prompts/{id}/versions — Save a new version (template, note); earlier versions stay usable */
+      addVersion: (id: string, body?: unknown) => r.request("POST", `/api/v1/prompts/${encodeURIComponent(id)}/versions`, { body }),
+    },
   };
 }
 
-export const OPERATION_COUNT = 0;
+export const OPERATION_COUNT = 90;

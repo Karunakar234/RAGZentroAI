@@ -10,7 +10,7 @@ RAGZentro AI ("One Platform. Unlimited AI Intelligence.") is an open-source, loc
 - **Enhance** / **Release**: improve existing modules / validate production readiness.
 
 ## Architecture (see ARCHITECTURE.md, ARCHITECTURE_DECISIONS.md)
-- `apps/web` Next.js 16 (App Router, **Cache Components on**: uncached data must sit in `<Suspense>` or call `connection()`). Read `apps/web/node_modules/next/dist/docs/` before using Next APIs; this version differs from older training data. The browser calls only the web BFF `/api/*`.
+- `apps/web` Next.js 16 (App Router; **Cache Components off since v0.15** so every page renders per request and carries the CSP nonce from `src/proxy.ts`, see ADR-031). Read `apps/web/node_modules/next/dist/docs/` before using Next APIs; this version differs from older training data. The browser calls only the web BFF `/api/*`.
 - `services/api-gateway` Spring Boot **4.1** / Java 21 (Jackson 3, modular starters, Spring Security 7). It is the only public API and owns auth, tenancy and the schema (Flyway).
 - `services/ai-engine` FastAPI. It is internal only and is called with `X-Internal-Token`. RAG, agents, model gateway and ingestion are **modules here** until extraction is justified.
 - PostgreSQL 16 + pgvector. Schema in `database/migrations` only.
@@ -46,7 +46,8 @@ RAGZentro AI ("One Platform. Unlimited AI Intelligence.") is an open-source, loc
 - Memory (v0.13, `ai_engine/memory`): memories are written only from the user's own message (never documents, web pages or tool output) and validated in `memory/extract.py` (about the user, grounded, no secrets); every memory query filters by the user (the gateway principal via `X-Actor`) as well as RLS; recalled memories enter prompts only through `build_messages(memories=...)` as neutralized `<memory>` blocks. Deletes are hard deletes.
 - Multi-agent (v0.14, `agents/orchestrator.py`): specialists are v0.8 agent runs linked by `orchestration_id`; a role's tools are filtered in `AgentService._toolbox` via `role_allows` (never by prompt); specialists get only their step's task and return evidence only (`answer=False`); the combined answer goes through `build_messages`. Plans from the model are validated by `parse_plan`, human edits by `validate_plan`. Shared budgets are checked in code before every step and supervisor call; state changes that drive a run go through `OrchestrationStore.claim`.
 - Ingestion integration tests drive the worker with `run_once` (`ingestion_workers=0`); the job queue is global, so fixtures drain it first.
-- Next.js: client hooks that read URL data (`usePathname`, `useParams`) must sit inside `<Suspense>` on dynamic routes (Cache Components).
+- Next.js: client hooks that read URL data (`usePathname`, `useSearchParams`) stay inside `<Suspense>`. Never add `'unsafe-inline'` scripts to the CSP; no inline `<script>` without the nonce.
+- API keys & SDKs (v0.15): organization keys are `rgz_<org hex>_<secret>`, stored only as SHA-256 and looked up by the gateway under that org's RLS (`keys/ApiKeyStore`), never with a cross-tenant query. Prompt templates render into the USER message only (`prompts/render.py`: `{{name}}` substitution, nothing else). The SDKs in `sdks/` are generated from `sdks/openapi.json`; after changing a gateway route, refresh it with `node sdks/generate.mjs --update <gateway /v3/api-docs>` (CI checks it against the running gateway).
 
 ## After every iteration
 Run all quality gates (see CONTRIBUTING.md). Update CHANGELOG.md, IMPLEMENTATION_STATUS.md, TEST_RESULTS.md, SECURITY_REPORT.md and PERFORMANCE_REPORT.md. End with the mandatory development report (release info, features, actual test results, build validation, security, performance, next steps).

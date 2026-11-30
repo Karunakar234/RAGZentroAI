@@ -4,8 +4,445 @@ from typing import Any
 from urllib.parse import quote
 
 
+class _Agents:
+    def __init__(self, client: Any) -> None:
+        self._c = client
+
+    def list(self, query: dict[str, Any] | None = None) -> Any:
+        """GET /api/v1/agent-runs — List agent runs, most recent first, optionally for one knowledge base"""
+        return self._c.request("GET", f"/api/v1/agent-runs", query=query)
+
+    def get(self, id: str) -> Any:
+        """GET /api/v1/agent-runs/{id} — An agent run with its steps (tool, input, observation), usage, approvals and answer"""
+        return self._c.request("GET", f"/api/v1/agent-runs/{quote(id, safe='')}")
+
+    def delete(self, id: str) -> Any:
+        """DELETE /api/v1/agent-runs/{id} — Delete an agent run and its history"""
+        return self._c.request("DELETE", f"/api/v1/agent-runs/{quote(id, safe='')}")
+
+    def decide(self, id: str, approval_id: str, body: Any = None) -> Any:
+        """POST /api/v1/agent-runs/{id}/approvals/{approvalId} — Approve or deny the pending action of a run ({"approve": true|false}); the run then continues. The decision is recorded with the caller's credential label"""
+        return self._c.request("POST", f"/api/v1/agent-runs/{quote(id, safe='')}/approvals/{quote(approval_id, safe='')}", body=body)
+
+    def start(self, id: str, body: Any = None) -> Any:
+        """POST /api/v1/knowledge-bases/{id}/agent-runs — Start an agent run. Server-Sent Events by default: run, step (one per action), approval (when an action needs a person), answer, done (the run with its usage). Set "stream": false for one JSON result"""
+        return self._c.request("POST", f"/api/v1/knowledge-bases/{quote(id, safe='')}/agent-runs", body=body)
+
+
+class _ApiKeys:
+    def __init__(self, client: Any) -> None:
+        self._c = client
+
+    def list(self) -> Any:
+        """GET /api/v1/api-keys — List the organization's API keys (never their secrets)"""
+        return self._c.request("GET", f"/api/v1/api-keys")
+
+    def create(self, body: Any = None) -> Any:
+        """POST /api/v1/api-keys — Create an API key. The response holds the key once; store it now, it cannot be shown again"""
+        return self._c.request("POST", f"/api/v1/api-keys", body=body)
+
+    def revoke(self, id: str) -> Any:
+        """DELETE /api/v1/api-keys/{id} — Revoke an API key. Requests using it fail from now on"""
+        return self._c.request("DELETE", f"/api/v1/api-keys/{quote(id, safe='')}")
+
+
+class _Models:
+    def __init__(self, client: Any) -> None:
+        self._c = client
+
+    def chat(self, body: Any = None) -> Any:
+        """POST /api/v1/chat/completions — Chat completion. Set "stream": true for Server-Sent Events (start, delta, done, error)"""
+        return self._c.request("POST", f"/api/v1/chat/completions", body=body)
+
+    def embeddings(self, body: Any = None) -> Any:
+        """POST /api/v1/embeddings — Create embeddings"""
+        return self._c.request("POST", f"/api/v1/embeddings", body=body)
+
+    def models(self) -> Any:
+        """GET /api/v1/models — List models from every configured provider, with capabilities and provider status"""
+        return self._c.request("GET", f"/api/v1/models")
+
+    def providers(self) -> Any:
+        """GET /api/v1/providers — List model providers (API keys are never returned)"""
+        return self._c.request("GET", f"/api/v1/providers")
+
+    def create_provider(self, body: Any = None) -> Any:
+        """POST /api/v1/providers — Register a provider; the API key is encrypted at rest"""
+        return self._c.request("POST", f"/api/v1/providers", body=body)
+
+    def update_provider(self, id: str, body: Any = None) -> Any:
+        """PATCH /api/v1/providers/{id} — Edit a provider in place: base URL, enabled, prices, replace or clear the API key (the name and kind cannot change)"""
+        return self._c.request("PATCH", f"/api/v1/providers/{quote(id, safe='')}", body=body)
+
+    def delete_provider(self, id: str) -> Any:
+        """DELETE /api/v1/providers/{id} — Delete a provider"""
+        return self._c.request("DELETE", f"/api/v1/providers/{quote(id, safe='')}")
+
+    def usage(self, query: dict[str, Any] | None = None) -> Any:
+        """GET /api/v1/usage/summary — Token usage and cost per model (measured vs estimated is flagged)"""
+        return self._c.request("GET", f"/api/v1/usage/summary", query=query)
+
+
+class _Connectors:
+    def __init__(self, client: Any) -> None:
+        self._c = client
+
+    def options(self) -> Any:
+        """GET /api/v1/connector-options — Connector kinds and the folders this platform shares"""
+        return self._c.request("GET", f"/api/v1/connector-options")
+
+    def get(self, id: str) -> Any:
+        """GET /api/v1/connectors/{id} — A connector with its recent syncs"""
+        return self._c.request("GET", f"/api/v1/connectors/{quote(id, safe='')}")
+
+    def update(self, id: str, body: Any = None) -> Any:
+        """PATCH /api/v1/connectors/{id} — Rename, change settings, or replace/clear the credential"""
+        return self._c.request("PATCH", f"/api/v1/connectors/{quote(id, safe='')}", body=body)
+
+    def delete(self, id: str, query: dict[str, Any] | None = None) -> Any:
+        """DELETE /api/v1/connectors/{id} — Delete a connector (?delete_documents=true also deletes the documents it synced)"""
+        return self._c.request("DELETE", f"/api/v1/connectors/{quote(id, safe='')}", query=query)
+
+    def items(self, id: str, query: dict[str, Any] | None = None) -> Any:
+        """GET /api/v1/connectors/{id}/items — The connector's items: what was synced, skipped or failed, and why"""
+        return self._c.request("GET", f"/api/v1/connectors/{quote(id, safe='')}/items", query=query)
+
+    def sync(self, id: str, body: Any = None) -> Any:
+        """POST /api/v1/connectors/{id}/sync — Start a sync (202); one sync per connector runs at a time"""
+        return self._c.request("POST", f"/api/v1/connectors/{quote(id, safe='')}/sync", body=body)
+
+    def list(self, id: str) -> Any:
+        """GET /api/v1/knowledge-bases/{id}/connectors — Connectors of a knowledge base with their last sync"""
+        return self._c.request("GET", f"/api/v1/knowledge-bases/{quote(id, safe='')}/connectors")
+
+    def create(self, id: str, body: Any = None) -> Any:
+        """POST /api/v1/knowledge-bases/{id}/connectors — Add a connector ({name, kind: web|github|folder, config, credential?}); credentials are stored encrypted and never returned"""
+        return self._c.request("POST", f"/api/v1/knowledge-bases/{quote(id, safe='')}/connectors", body=body)
+
+
+class _Chat:
+    def __init__(self, client: Any) -> None:
+        self._c = client
+
+    def list(self, query: dict[str, Any] | None = None) -> Any:
+        """GET /api/v1/conversations — List conversations, most recent first, optionally for one knowledge base"""
+        return self._c.request("GET", f"/api/v1/conversations", query=query)
+
+    def get(self, id: str) -> Any:
+        """GET /api/v1/conversations/{id} — A conversation with its messages, standalone queries and citations"""
+        return self._c.request("GET", f"/api/v1/conversations/{quote(id, safe='')}")
+
+    def rename(self, id: str, body: Any = None) -> Any:
+        """PATCH /api/v1/conversations/{id} — Rename a conversation ({"title": "..."})"""
+        return self._c.request("PATCH", f"/api/v1/conversations/{quote(id, safe='')}", body=body)
+
+    def delete(self, id: str) -> Any:
+        """DELETE /api/v1/conversations/{id} — Delete a conversation and its messages"""
+        return self._c.request("DELETE", f"/api/v1/conversations/{quote(id, safe='')}")
+
+    def export(self, id: str, query: dict[str, Any] | None = None) -> Any:
+        """GET /api/v1/conversations/{id}/export — Download a conversation as Markdown (default) or JSON, with each answer's sources"""
+        return self._c.request("GET", f"/api/v1/conversations/{quote(id, safe='')}/export", query=query)
+
+    def chat(self, id: str, body: Any = None) -> Any:
+        """POST /api/v1/knowledge-bases/{id}/chat — Ask a question about a knowledge base. Server-Sent Events by default: retrieval (sources), start, delta, done (status, citations) or error. Set "stream": false for one JSON result"""
+        return self._c.request("POST", f"/api/v1/knowledge-bases/{quote(id, safe='')}/chat", body=body)
+
+
+class _StructuredData:
+    def __init__(self, client: Any) -> None:
+        self._c = client
+
+    def delete(self, source_id: str) -> Any:
+        """DELETE /api/v1/data-sources/{sourceId} — Delete a data source with its tables and rows (the stored connection is deleted too)"""
+        return self._c.request("DELETE", f"/api/v1/data-sources/{quote(source_id, safe='')}")
+
+    def sync(self, source_id: str, body: Any = None) -> Any:
+        """POST /api/v1/data-sources/{sourceId}/sync — Re-import a PostgreSQL source's tables (allow-lists are kept)"""
+        return self._c.request("POST", f"/api/v1/data-sources/{quote(source_id, safe='')}/sync", body=body)
+
+    def update_table(self, table_id: str, body: Any = None) -> Any:
+        """PATCH /api/v1/data-tables/{tableId} — Allow-list: enable or disable a table, allow or hide columns ({"enabled": bool, "columns": {"name": bool}})"""
+        return self._c.request("PATCH", f"/api/v1/data-tables/{quote(table_id, safe='')}", body=body)
+
+    def rows(self, table_id: str, query: dict[str, Any] | None = None) -> Any:
+        """GET /api/v1/data-tables/{tableId}/rows — Preview a table's first rows (all columns, for reviewing the allow-list)"""
+        return self._c.request("GET", f"/api/v1/data-tables/{quote(table_id, safe='')}/rows", query=query)
+
+    def query(self, id: str, body: Any = None) -> Any:
+        """POST /api/v1/knowledge-bases/{id}/data-query — Run one read-only SELECT ({"sql"}) or a question ({"question", "model"}) over the allow-listed tables, in the sandbox"""
+        return self._c.request("POST", f"/api/v1/knowledge-bases/{quote(id, safe='')}/data-query", body=body)
+
+    def list(self, id: str) -> Any:
+        """GET /api/v1/knowledge-bases/{id}/data-sources — Data sources of a knowledge base with their tables and column allow-lists"""
+        return self._c.request("GET", f"/api/v1/knowledge-bases/{quote(id, safe='')}/data-sources")
+
+    def connect(self, id: str, body: Any = None) -> Any:
+        """POST /api/v1/knowledge-bases/{id}/data-sources/postgres — Import a read-only snapshot of chosen PostgreSQL tables and columns ({"name", "connection", "tables": [{"schema", "table", "columns"}]})"""
+        return self._c.request("POST", f"/api/v1/knowledge-bases/{quote(id, safe='')}/data-sources/postgres", body=body)
+
+    def discover(self, id: str, body: Any = None) -> Any:
+        """POST /api/v1/knowledge-bases/{id}/data-sources/postgres/discover — List the tables and columns a read-only PostgreSQL role can read ({"connection": ...})"""
+        return self._c.request("POST", f"/api/v1/knowledge-bases/{quote(id, safe='')}/data-sources/postgres/discover", body=body)
+
+    def upload(self, id: str, body: Any = None, query: dict[str, Any] | None = None) -> Any:
+        """POST /api/v1/knowledge-bases/{id}/data-sources/upload — Upload a CSV, TSV or XLSX file (raw bytes, ?filename=..., optional &name=...); every sheet becomes a table"""
+        return self._c.request("POST", f"/api/v1/knowledge-bases/{quote(id, safe='')}/data-sources/upload", body=body, query=query)
+
+
+class _Knowledge:
+    def __init__(self, client: Any) -> None:
+        self._c = client
+
+    def document(self, id: str) -> Any:
+        """GET /api/v1/documents/{id} — Document details: status, versions and recent ingestion jobs"""
+        return self._c.request("GET", f"/api/v1/documents/{quote(id, safe='')}")
+
+    def delete_document(self, id: str) -> Any:
+        """DELETE /api/v1/documents/{id} — Delete a document, its chunks, versions and stored files"""
+        return self._c.request("DELETE", f"/api/v1/documents/{quote(id, safe='')}")
+
+    def assets(self, id: str) -> Any:
+        """GET /api/v1/documents/{id}/assets — Images of a document: scanned pages and embedded or uploaded images (v0.10)"""
+        return self._c.request("GET", f"/api/v1/documents/{quote(id, safe='')}/assets")
+
+    def asset(self, id: str, asset_id: str) -> Any:
+        """GET /api/v1/documents/{id}/assets/{assetId} — One image as PNG (always re-encoded by the server; served with nosniff and a sandbox CSP)"""
+        return self._c.request("GET", f"/api/v1/documents/{quote(id, safe='')}/assets/{quote(asset_id, safe='')}")
+
+    def chunks(self, id: str, query: dict[str, Any] | None = None) -> Any:
+        """GET /api/v1/documents/{id}/chunks — The indexed chunks of a document, in order"""
+        return self._c.request("GET", f"/api/v1/documents/{quote(id, safe='')}/chunks", query=query)
+
+    def reindex(self, id: str, body: Any = None) -> Any:
+        """POST /api/v1/documents/{id}/reindex — Queue the document for re-indexing"""
+        return self._c.request("POST", f"/api/v1/documents/{quote(id, safe='')}/reindex", body=body)
+
+    def list(self) -> Any:
+        """GET /api/v1/knowledge-bases — List knowledge bases with document and chunk counts"""
+        return self._c.request("GET", f"/api/v1/knowledge-bases")
+
+    def create(self, body: Any = None) -> Any:
+        """POST /api/v1/knowledge-bases — Create a knowledge base; the embedding model is probed to fix the vector size"""
+        return self._c.request("POST", f"/api/v1/knowledge-bases", body=body)
+
+    def get(self, id: str) -> Any:
+        """GET /api/v1/knowledge-bases/{id} — Get a knowledge base"""
+        return self._c.request("GET", f"/api/v1/knowledge-bases/{quote(id, safe='')}")
+
+    def update(self, id: str, body: Any = None) -> Any:
+        """PATCH /api/v1/knowledge-bases/{id} — Update a knowledge base: name, description, retrieval settings (strategy, weights, rerank model, language) or embedding model. Changing the embedding model or language re-indexes every document"""
+        return self._c.request("PATCH", f"/api/v1/knowledge-bases/{quote(id, safe='')}", body=body)
+
+    def delete(self, id: str) -> Any:
+        """DELETE /api/v1/knowledge-bases/{id} — Delete a knowledge base with all its documents, chunks and stored files"""
+        return self._c.request("DELETE", f"/api/v1/knowledge-bases/{quote(id, safe='')}")
+
+    def documents(self, id: str) -> Any:
+        """GET /api/v1/knowledge-bases/{id}/documents — List documents with their latest ingestion job"""
+        return self._c.request("GET", f"/api/v1/knowledge-bases/{quote(id, safe='')}/documents")
+
+    def upload(self, id: str, body: Any = None, query: dict[str, Any] | None = None) -> Any:
+        """POST /api/v1/knowledge-bases/{id}/documents — Upload a document (raw bytes, application/octet-stream, ?filename=...). Returns 202 with the queued job, or 200 when identical content already exists"""
+        return self._c.request("POST", f"/api/v1/knowledge-bases/{quote(id, safe='')}/documents", body=body, query=query)
+
+    def search(self, id: str, body: Any = None) -> Any:
+        """POST /api/v1/knowledge-bases/{id}/search — Semantic search preview over a knowledge base (full RAG arrives in v0.4)"""
+        return self._c.request("POST", f"/api/v1/knowledge-bases/{quote(id, safe='')}/search", body=body)
+
+
+class _System:
+    def __init__(self, client: Any) -> None:
+        self._c = client
+
+    def health(self) -> Any:
+        """GET /api/v1/health — Platform health"""
+        return self._c.request("GET", f"/api/v1/health")
+
+
+class _KnowledgeGraph:
+    def __init__(self, client: Any) -> None:
+        self._c = client
+
+    def stats(self, id: str) -> Any:
+        """GET /api/v1/knowledge-bases/{id}/graph — Graph size: entities, relations, topic summaries and per-document extraction status"""
+        return self._c.request("GET", f"/api/v1/knowledge-bases/{quote(id, safe='')}/graph")
+
+    def communities(self, id: str) -> Any:
+        """GET /api/v1/knowledge-bases/{id}/graph/communities — Topic summaries (communities of related entities), each with the passages it cites"""
+        return self._c.request("GET", f"/api/v1/knowledge-bases/{quote(id, safe='')}/graph/communities")
+
+    def build(self, id: str, body: Any = None) -> Any:
+        """POST /api/v1/knowledge-bases/{id}/graph/communities — Rebuild the topic summaries with the graph model (or {"model": ...})"""
+        return self._c.request("POST", f"/api/v1/knowledge-bases/{quote(id, safe='')}/graph/communities", body=body)
+
+    def entities(self, id: str, query: dict[str, Any] | None = None) -> Any:
+        """GET /api/v1/knowledge-bases/{id}/graph/entities — Entities, most connected first, optionally filtered by name"""
+        return self._c.request("GET", f"/api/v1/knowledge-bases/{quote(id, safe='')}/graph/entities", query=query)
+
+    def entity(self, id: str, entity_id: str) -> Any:
+        """GET /api/v1/knowledge-bases/{id}/graph/entities/{entityId} — An entity with its relations (each with the passages stating it) and its mentions"""
+        return self._c.request("GET", f"/api/v1/knowledge-bases/{quote(id, safe='')}/graph/entities/{quote(entity_id, safe='')}")
+
+
+class _MultiAgent:
+    def __init__(self, client: Any) -> None:
+        self._c = client
+
+    def start(self, id: str, body: Any = None) -> Any:
+        """POST /api/v1/knowledge-bases/{id}/orchestrations — Start a multi-agent run. Server-Sent Events: orchestration, plan, agent, step, approval, verifier, answer (with the agent behind each citation), done. Set "review_plan": true to stop after planning"""
+        return self._c.request("POST", f"/api/v1/knowledge-bases/{quote(id, safe='')}/orchestrations", body=body)
+
+    def list(self, query: dict[str, Any] | None = None) -> Any:
+        """GET /api/v1/orchestrations — List multi-agent runs, most recent first, optionally for one knowledge base"""
+        return self._c.request("GET", f"/api/v1/orchestrations", query=query)
+
+    def get(self, id: str) -> Any:
+        """GET /api/v1/orchestrations/{id} — The execution tree: plan, usage, answer and every agent with its steps"""
+        return self._c.request("GET", f"/api/v1/orchestrations/{quote(id, safe='')}")
+
+    def delete(self, id: str) -> Any:
+        """DELETE /api/v1/orchestrations/{id} — Delete a multi-agent run with all its agents' history"""
+        return self._c.request("DELETE", f"/api/v1/orchestrations/{quote(id, safe='')}")
+
+    def decide(self, id: str, approval_id: str, body: Any = None) -> Any:
+        """POST /api/v1/orchestrations/{id}/approvals/{approvalId} — Approve or deny the paused action of one agent; the whole run then continues"""
+        return self._c.request("POST", f"/api/v1/orchestrations/{quote(id, safe='')}/approvals/{quote(approval_id, safe='')}", body=body)
+
+    def plan(self, id: str, body: Any = None) -> Any:
+        """POST /api/v1/orchestrations/{id}/plan — Approve the plan as it is ({}) or replace it ({"steps": [{"role", "task"}]}); the run then starts"""
+        return self._c.request("POST", f"/api/v1/orchestrations/{quote(id, safe='')}/plan", body=body)
+
+    def resume(self, id: str, body: Any = None) -> Any:
+        """POST /api/v1/orchestrations/{id}/resume — Continue a run that was interrupted (e.g. by a restart); finished steps are kept"""
+        return self._c.request("POST", f"/api/v1/orchestrations/{quote(id, safe='')}/resume", body=body)
+
+    def stop(self, id: str, body: Any = None) -> Any:
+        """POST /api/v1/orchestrations/{id}/stop — Stop a run before its next step"""
+        return self._c.request("POST", f"/api/v1/orchestrations/{quote(id, safe='')}/stop", body=body)
+
+
+class _Mcp:
+    def __init__(self, client: Any) -> None:
+        self._c = client
+
+    def mcp_get(self) -> Any:
+        """GET /api/v1/mcp — Not supported: no standalone streams (405)"""
+        return self._c.request("GET", f"/api/v1/mcp")
+
+    def mcp(self, body: Any = None) -> Any:
+        """POST /api/v1/mcp — MCP endpoint (Streamable HTTP, protocol 2026-07-28 and the 2025 handshake): tools list_knowledge_bases, search_knowledge_base, ask_knowledge_base"""
+        return self._c.request("POST", f"/api/v1/mcp", body=body)
+
+    def mcp_delete(self) -> Any:
+        """DELETE /api/v1/mcp — Not supported: no sessions to end (405)"""
+        return self._c.request("DELETE", f"/api/v1/mcp")
+
+    def list(self) -> Any:
+        """GET /api/v1/mcp-servers — MCP servers with their tools, and the local servers this platform allows"""
+        return self._c.request("GET", f"/api/v1/mcp-servers")
+
+    def create(self, body: Any = None) -> Any:
+        """POST /api/v1/mcp-servers — Connect an MCP server: {name, transport: http, url, token?} or {name, transport: stdio, command_key}. Tokens are stored encrypted and never returned"""
+        return self._c.request("POST", f"/api/v1/mcp-servers", body=body)
+
+    def update(self, id: str, body: Any = None) -> Any:
+        """PATCH /api/v1/mcp-servers/{id} — Enable or disable a server ({"enabled": bool})"""
+        return self._c.request("PATCH", f"/api/v1/mcp-servers/{quote(id, safe='')}", body=body)
+
+    def delete(self, id: str) -> Any:
+        """DELETE /api/v1/mcp-servers/{id} — Remove a server with its tools"""
+        return self._c.request("DELETE", f"/api/v1/mcp-servers/{quote(id, safe='')}")
+
+    def refresh(self, id: str, body: Any = None) -> Any:
+        """POST /api/v1/mcp-servers/{id}/refresh — Reconnect and re-list the server's tools (a changed input schema needs approval again)"""
+        return self._c.request("POST", f"/api/v1/mcp-servers/{quote(id, safe='')}/refresh", body=body)
+
+    def update_tool(self, id: str, body: Any = None) -> Any:
+        """PATCH /api/v1/mcp-tools/{id} — Enable/disable a tool, or mark it read-only so agents may run it without approval ({"enabled": bool, "read_only": bool})"""
+        return self._c.request("PATCH", f"/api/v1/mcp-tools/{quote(id, safe='')}", body=body)
+
+
+class _Memory:
+    def __init__(self, client: Any) -> None:
+        self._c = client
+
+    def list(self, query: dict[str, Any] | None = None) -> Any:
+        """GET /api/v1/memories — Your memories (active; ?history=true includes replaced versions), searchable with ?q="""
+        return self._c.request("GET", f"/api/v1/memories", query=query)
+
+    def delete_all(self) -> Any:
+        """DELETE /api/v1/memories — Delete all your memories (hard delete)"""
+        return self._c.request("DELETE", f"/api/v1/memories")
+
+    def export(self) -> Any:
+        """GET /api/v1/memories/export — Export all your memories (with history) and settings as JSON"""
+        return self._c.request("GET", f"/api/v1/memories/export")
+
+    def edit(self, id: str, body: Any = None) -> Any:
+        """PATCH /api/v1/memories/{id} — Edit a memory ({"content"}); the old text is kept as history"""
+        return self._c.request("PATCH", f"/api/v1/memories/{quote(id, safe='')}", body=body)
+
+    def delete(self, id: str) -> Any:
+        """DELETE /api/v1/memories/{id} — Delete a memory and its earlier versions (hard delete)"""
+        return self._c.request("DELETE", f"/api/v1/memories/{quote(id, safe='')}")
+
+    def settings(self) -> Any:
+        """GET /api/v1/memory-settings — Whether memory is paused (nothing written) and whether memories are recalled"""
+        return self._c.request("GET", f"/api/v1/memory-settings")
+
+    def save_settings(self, body: Any = None) -> Any:
+        """PUT /api/v1/memory-settings — Pause or resume memory, or switch recall off ({"paused": bool, "recall": bool})"""
+        return self._c.request("PUT", f"/api/v1/memory-settings", body=body)
+
+
+class _Prompts:
+    def __init__(self, client: Any) -> None:
+        self._c = client
+
+    def list(self, query: dict[str, Any] | None = None) -> Any:
+        """GET /api/v1/prompts — List prompts with their latest version, optionally searched by name or description"""
+        return self._c.request("GET", f"/api/v1/prompts", query=query)
+
+    def create(self, body: Any = None) -> Any:
+        """POST /api/v1/prompts — Create a prompt (version 1): name, description, template with {{variables}}, note"""
+        return self._c.request("POST", f"/api/v1/prompts", body=body)
+
+    def get(self, id: str) -> Any:
+        """GET /api/v1/prompts/{id} — A prompt with all its versions"""
+        return self._c.request("GET", f"/api/v1/prompts/{quote(id, safe='')}")
+
+    def update(self, id: str, body: Any = None) -> Any:
+        """PATCH /api/v1/prompts/{id} — Rename a prompt or change its description"""
+        return self._c.request("PATCH", f"/api/v1/prompts/{quote(id, safe='')}", body=body)
+
+    def delete(self, id: str) -> Any:
+        """DELETE /api/v1/prompts/{id} — Delete a prompt and all its versions"""
+        return self._c.request("DELETE", f"/api/v1/prompts/{quote(id, safe='')}")
+
+    def render(self, id: str, body: Any = None) -> Any:
+        """POST /api/v1/prompts/{id}/render — Preview a prompt rendered with values ({"variables": {...}, "version": n})"""
+        return self._c.request("POST", f"/api/v1/prompts/{quote(id, safe='')}/render", body=body)
+
+    def add_version(self, id: str, body: Any = None) -> Any:
+        """POST /api/v1/prompts/{id}/versions — Save a new version (template, note); earlier versions stay usable"""
+        return self._c.request("POST", f"/api/v1/prompts/{quote(id, safe='')}/versions", body=body)
+
+
 def attach(client: Any) -> None:
-    return None
+    client.agents = _Agents(client)
+    client.api_keys = _ApiKeys(client)
+    client.models = _Models(client)
+    client.connectors = _Connectors(client)
+    client.chat = _Chat(client)
+    client.structured_data = _StructuredData(client)
+    client.knowledge = _Knowledge(client)
+    client.system = _System(client)
+    client.knowledge_graph = _KnowledgeGraph(client)
+    client.multi_agent = _MultiAgent(client)
+    client.mcp = _Mcp(client)
+    client.memory = _Memory(client)
+    client.prompts = _Prompts(client)
 
 
-OPERATION_COUNT = 0
+OPERATION_COUNT = 90

@@ -1,5 +1,2212 @@
 {
-  "info": { "title": "RAGZentro AI API" },
+  "components": {
+    "schemas": {
+      "ComponentHealth": {
+        "properties": {
+          "details": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "latencyMs": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "UP",
+              "DEGRADED",
+              "DOWN"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "CreateKey": {
+        "properties": {
+          "expires_in_days": {
+            "format": "int32",
+            "maximum": 3650,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 0,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "SystemHealth": {
+        "properties": {
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/ComponentHealth"
+            },
+            "type": "array"
+          },
+          "service": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "UP",
+              "DEGRADED",
+              "DOWN"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "RAGZentro AI API"
+  },
   "openapi": "3.1.0",
-  "paths": {}
+  "paths": {
+    "/api/v1/agent-runs": {
+      "get": {
+        "operationId": "list_9",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "knowledge_base_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "List agent runs, most recent first, optionally for one knowledge base",
+        "tags": [
+          "Agents"
+        ]
+      }
+    },
+    "/api/v1/agent-runs/{id}": {
+      "delete": {
+        "operationId": "delete_7",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Delete an agent run and its history",
+        "tags": [
+          "Agents"
+        ]
+      },
+      "get": {
+        "operationId": "get_5",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "An agent run with its steps (tool, input, observation), usage, approvals and answer",
+        "tags": [
+          "Agents"
+        ]
+      }
+    },
+    "/api/v1/agent-runs/{id}/approvals/{approvalId}": {
+      "post": {
+        "operationId": "decide_1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "approvalId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Approve or deny the pending action of a run ({\"approve\": true|false}); the run then continues. The decision is recorded with the caller's credential label",
+        "tags": [
+          "Agents"
+        ]
+      }
+    },
+    "/api/v1/api-keys": {
+      "get": {
+        "operationId": "list_4",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "additionalProperties": {
+                    "items": {
+                      "additionalProperties": {},
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "List the organization's API keys (never their secrets)",
+        "tags": [
+          "API keys"
+        ]
+      },
+      "post": {
+        "operationId": "create_4",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateKey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "additionalProperties": {},
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Create an API key. The response holds the key once; store it now, it cannot be shown again",
+        "tags": [
+          "API keys"
+        ]
+      }
+    },
+    "/api/v1/api-keys/{id}": {
+      "delete": {
+        "operationId": "revoke",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Revoke an API key. Requests using it fail from now on",
+        "tags": [
+          "API keys"
+        ]
+      }
+    },
+    "/api/v1/chat/completions": {
+      "post": {
+        "operationId": "chat_1",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Chat completion. Set \"stream\": true for Server-Sent Events (start, delta, done, error)",
+        "tags": [
+          "Models"
+        ]
+      }
+    },
+    "/api/v1/connector-options": {
+      "get": {
+        "operationId": "options",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Connector kinds and the folders this platform shares",
+        "tags": [
+          "Connectors"
+        ]
+      }
+    },
+    "/api/v1/connectors/{id}": {
+      "delete": {
+        "operationId": "delete_5",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "delete_documents",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Delete a connector (?delete_documents=true also deletes the documents it synced)",
+        "tags": [
+          "Connectors"
+        ]
+      },
+      "get": {
+        "operationId": "get_3",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "A connector with its recent syncs",
+        "tags": [
+          "Connectors"
+        ]
+      },
+      "patch": {
+        "operationId": "update_3",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Rename, change settings, or replace/clear the credential",
+        "tags": [
+          "Connectors"
+        ]
+      }
+    },
+    "/api/v1/connectors/{id}/items": {
+      "get": {
+        "operationId": "items",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "The connector's items: what was synced, skipped or failed, and why",
+        "tags": [
+          "Connectors"
+        ]
+      }
+    },
+    "/api/v1/connectors/{id}/sync": {
+      "post": {
+        "operationId": "sync_1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Start a sync (202); one sync per connector runs at a time",
+        "tags": [
+          "Connectors"
+        ]
+      }
+    },
+    "/api/v1/conversations": {
+      "get": {
+        "operationId": "list_8",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "knowledge_base_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "List conversations, most recent first, optionally for one knowledge base",
+        "tags": [
+          "Chat"
+        ]
+      }
+    },
+    "/api/v1/conversations/{id}": {
+      "delete": {
+        "operationId": "delete_4",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Delete a conversation and its messages",
+        "tags": [
+          "Chat"
+        ]
+      },
+      "get": {
+        "operationId": "get_2",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "A conversation with its messages, standalone queries and citations",
+        "tags": [
+          "Chat"
+        ]
+      },
+      "patch": {
+        "operationId": "rename",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Rename a conversation ({\"title\": \"...\"})",
+        "tags": [
+          "Chat"
+        ]
+      }
+    },
+    "/api/v1/conversations/{id}/export": {
+      "get": {
+        "operationId": "export_1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "markdown",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Download a conversation as Markdown (default) or JSON, with each answer's sources",
+        "tags": [
+          "Chat"
+        ]
+      }
+    },
+    "/api/v1/data-sources/{sourceId}": {
+      "delete": {
+        "operationId": "delete_8",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sourceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Delete a data source with its tables and rows (the stored connection is deleted too)",
+        "tags": [
+          "Structured data"
+        ]
+      }
+    },
+    "/api/v1/data-sources/{sourceId}/sync": {
+      "post": {
+        "operationId": "sync",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sourceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Re-import a PostgreSQL source's tables (allow-lists are kept)",
+        "tags": [
+          "Structured data"
+        ]
+      }
+    },
+    "/api/v1/data-tables/{tableId}": {
+      "patch": {
+        "operationId": "updateTable",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tableId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Allow-list: enable or disable a table, allow or hide columns ({\"enabled\": bool, \"columns\": {\"name\": bool}})",
+        "tags": [
+          "Structured data"
+        ]
+      }
+    },
+    "/api/v1/data-tables/{tableId}/rows": {
+      "get": {
+        "operationId": "rows",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tableId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Preview a table's first rows (all columns, for reviewing the allow-list)",
+        "tags": [
+          "Structured data"
+        ]
+      }
+    },
+    "/api/v1/documents/{id}": {
+      "delete": {
+        "operationId": "deleteDocument",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Delete a document, its chunks, versions and stored files",
+        "tags": [
+          "Knowledge"
+        ]
+      },
+      "get": {
+        "operationId": "document",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Document details: status, versions and recent ingestion jobs",
+        "tags": [
+          "Knowledge"
+        ]
+      }
+    },
+    "/api/v1/documents/{id}/assets": {
+      "get": {
+        "operationId": "assets",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Images of a document: scanned pages and embedded or uploaded images (v0.10)",
+        "tags": [
+          "Knowledge"
+        ]
+      }
+    },
+    "/api/v1/documents/{id}/assets/{assetId}": {
+      "get": {
+        "operationId": "asset",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "assetId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "One image as PNG (always re-encoded by the server; served with nosniff and a sandbox CSP)",
+        "tags": [
+          "Knowledge"
+        ]
+      }
+    },
+    "/api/v1/documents/{id}/chunks": {
+      "get": {
+        "operationId": "chunks",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "The indexed chunks of a document, in order",
+        "tags": [
+          "Knowledge"
+        ]
+      }
+    },
+    "/api/v1/documents/{id}/reindex": {
+      "post": {
+        "operationId": "reindex",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Queue the document for re-indexing",
+        "tags": [
+          "Knowledge"
+        ]
+      }
+    },
+    "/api/v1/embeddings": {
+      "post": {
+        "operationId": "embeddings",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Create embeddings",
+        "tags": [
+          "Models"
+        ]
+      }
+    },
+    "/api/v1/health": {
+      "get": {
+        "description": "Aggregated health of the gateway and its dependencies. 503 when a required dependency is down.",
+        "operationId": "health",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemHealth"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Platform health",
+        "tags": [
+          "System"
+        ]
+      }
+    },
+    "/api/v1/knowledge-bases": {
+      "get": {
+        "operationId": "list_2",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "List knowledge bases with document and chunk counts",
+        "tags": [
+          "Knowledge"
+        ]
+      },
+      "post": {
+        "operationId": "create_2",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Create a knowledge base; the embedding model is probed to fix the vector size",
+        "tags": [
+          "Knowledge"
+        ]
+      }
+    },
+    "/api/v1/knowledge-bases/{id}": {
+      "delete": {
+        "operationId": "delete_3",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Delete a knowledge base with all its documents, chunks and stored files",
+        "tags": [
+          "Knowledge"
+        ]
+      },
+      "get": {
+        "operationId": "get_1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Get a knowledge base",
+        "tags": [
+          "Knowledge"
+        ]
+      },
+      "patch": {
+        "operationId": "update_2",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Update a knowledge base: name, description, retrieval settings (strategy, weights, rerank model, language) or embedding model. Changing the embedding model or language re-indexes every document",
+        "tags": [
+          "Knowledge"
+        ]
+      }
+    },
+    "/api/v1/knowledge-bases/{id}/agent-runs": {
+      "post": {
+        "operationId": "start_1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Start an agent run. Server-Sent Events by default: run, step (one per action), approval (when an action needs a person), answer, done (the run with its usage). Set \"stream\": false for one JSON result",
+        "tags": [
+          "Agents"
+        ]
+      }
+    },
+    "/api/v1/knowledge-bases/{id}/chat": {
+      "post": {
+        "operationId": "chat",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Ask a question about a knowledge base. Server-Sent Events by default: retrieval (sources), start, delta, done (status, citations) or error. Set \"stream\": false for one JSON result",
+        "tags": [
+          "Chat"
+        ]
+      }
+    },
+    "/api/v1/knowledge-bases/{id}/connectors": {
+      "get": {
+        "operationId": "list_3",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Connectors of a knowledge base with their last sync",
+        "tags": [
+          "Connectors"
+        ]
+      },
+      "post": {
+        "operationId": "create_3",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Add a connector ({name, kind: web|github|folder, config, credential?}); credentials are stored encrypted and never returned",
+        "tags": [
+          "Connectors"
+        ]
+      }
+    },
+    "/api/v1/knowledge-bases/{id}/data-query": {
+      "post": {
+        "operationId": "query",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Run one read-only SELECT ({\"sql\"}) or a question ({\"question\", \"model\"}) over the allow-listed tables, in the sandbox",
+        "tags": [
+          "Structured data"
+        ]
+      }
+    },
+    "/api/v1/knowledge-bases/{id}/data-sources": {
+      "get": {
+        "operationId": "list_7",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Data sources of a knowledge base with their tables and column allow-lists",
+        "tags": [
+          "Structured data"
+        ]
+      }
+    },
+    "/api/v1/knowledge-bases/{id}/data-sources/postgres": {
+      "post": {
+        "operationId": "connect",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Import a read-only snapshot of chosen PostgreSQL tables and columns ({\"name\", \"connection\", \"tables\": [{\"schema\", \"table\", \"columns\"}]})",
+        "tags": [
+          "Structured data"
+        ]
+      }
+    },
+    "/api/v1/knowledge-bases/{id}/data-sources/postgres/discover": {
+      "post": {
+        "operationId": "discover",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "List the tables and columns a read-only PostgreSQL role can read ({\"connection\": ...})",
+        "tags": [
+          "Structured data"
+        ]
+      }
+    },
+    "/api/v1/knowledge-bases/{id}/data-sources/upload": {
+      "post": {
+        "operationId": "upload_1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "filename",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "name",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Upload a CSV, TSV or XLSX file (raw bytes, ?filename=..., optional &name=...); every sheet becomes a table",
+        "tags": [
+          "Structured data"
+        ]
+      }
+    },
+    "/api/v1/knowledge-bases/{id}/documents": {
+      "get": {
+        "operationId": "documents",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "List documents with their latest ingestion job",
+        "tags": [
+          "Knowledge"
+        ]
+      },
+      "post": {
+        "operationId": "upload",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "filename",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Upload a document (raw bytes, application/octet-stream, ?filename=...). Returns 202 with the queued job, or 200 when identical content already exists",
+        "tags": [
+          "Knowledge"
+        ]
+      }
+    },
+    "/api/v1/knowledge-bases/{id}/graph": {
+      "get": {
+        "operationId": "stats",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Graph size: entities, relations, topic summaries and per-document extraction status",
+        "tags": [
+          "Knowledge graph"
+        ]
+      }
+    },
+    "/api/v1/knowledge-bases/{id}/graph/communities": {
+      "get": {
+        "operationId": "communities",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Topic summaries (communities of related entities), each with the passages it cites",
+        "tags": [
+          "Knowledge graph"
+        ]
+      },
+      "post": {
+        "operationId": "build",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Rebuild the topic summaries with the graph model (or {\"model\": ...})",
+        "tags": [
+          "Knowledge graph"
+        ]
+      }
+    },
+    "/api/v1/knowledge-bases/{id}/graph/entities": {
+      "get": {
+        "operationId": "entities",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Entities, most connected first, optionally filtered by name",
+        "tags": [
+          "Knowledge graph"
+        ]
+      }
+    },
+    "/api/v1/knowledge-bases/{id}/graph/entities/{entityId}": {
+      "get": {
+        "operationId": "entity",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "entityId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "An entity with its relations (each with the passages stating it) and its mentions",
+        "tags": [
+          "Knowledge graph"
+        ]
+      }
+    },
+    "/api/v1/knowledge-bases/{id}/orchestrations": {
+      "post": {
+        "operationId": "start",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Start a multi-agent run. Server-Sent Events: orchestration, plan, agent, step, approval, verifier, answer (with the agent behind each citation), done. Set \"review_plan\": true to stop after planning",
+        "tags": [
+          "Multi-agent"
+        ]
+      }
+    },
+    "/api/v1/knowledge-bases/{id}/search": {
+      "post": {
+        "operationId": "search",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Semantic search preview over a knowledge base (full RAG arrives in v0.4)",
+        "tags": [
+          "Knowledge"
+        ]
+      }
+    },
+    "/api/v1/mcp": {
+      "delete": {
+        "operationId": "mcpDelete",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Not supported: no sessions to end (405)",
+        "tags": [
+          "MCP"
+        ]
+      },
+      "get": {
+        "operationId": "mcpGet",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Not supported: no standalone streams (405)",
+        "tags": [
+          "MCP"
+        ]
+      },
+      "post": {
+        "operationId": "mcp",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "MCP endpoint (Streamable HTTP, protocol 2026-07-28 and the 2025 handshake): tools list_knowledge_bases, search_knowledge_base, ask_knowledge_base",
+        "tags": [
+          "MCP"
+        ]
+      }
+    },
+    "/api/v1/mcp-servers": {
+      "get": {
+        "operationId": "list_1",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "MCP servers with their tools, and the local servers this platform allows",
+        "tags": [
+          "MCP"
+        ]
+      },
+      "post": {
+        "operationId": "create_1",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Connect an MCP server: {name, transport: http, url, token?} or {name, transport: stdio, command_key}. Tokens are stored encrypted and never returned",
+        "tags": [
+          "MCP"
+        ]
+      }
+    },
+    "/api/v1/mcp-servers/{id}": {
+      "delete": {
+        "operationId": "delete_2",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Remove a server with its tools",
+        "tags": [
+          "MCP"
+        ]
+      },
+      "patch": {
+        "operationId": "update_1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Enable or disable a server ({\"enabled\": bool})",
+        "tags": [
+          "MCP"
+        ]
+      }
+    },
+    "/api/v1/mcp-servers/{id}/refresh": {
+      "post": {
+        "operationId": "refresh",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Reconnect and re-list the server's tools (a changed input schema needs approval again)",
+        "tags": [
+          "MCP"
+        ]
+      }
+    },
+    "/api/v1/mcp-tools/{id}": {
+      "patch": {
+        "operationId": "updateTool",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Enable/disable a tool, or mark it read-only so agents may run it without approval ({\"enabled\": bool, \"read_only\": bool})",
+        "tags": [
+          "MCP"
+        ]
+      }
+    },
+    "/api/v1/memories": {
+      "delete": {
+        "operationId": "deleteAll",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Delete all your memories (hard delete)",
+        "tags": [
+          "Memory"
+        ]
+      },
+      "get": {
+        "operationId": "list_6",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "history",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Your memories (active; ?history=true includes replaced versions), searchable with ?q=",
+        "tags": [
+          "Memory"
+        ]
+      }
+    },
+    "/api/v1/memories/export": {
+      "get": {
+        "operationId": "export",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Export all your memories (with history) and settings as JSON",
+        "tags": [
+          "Memory"
+        ]
+      }
+    },
+    "/api/v1/memories/{id}": {
+      "delete": {
+        "operationId": "delete_1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Delete a memory and its earlier versions (hard delete)",
+        "tags": [
+          "Memory"
+        ]
+      },
+      "patch": {
+        "operationId": "edit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Edit a memory ({\"content\"}); the old text is kept as history",
+        "tags": [
+          "Memory"
+        ]
+      }
+    },
+    "/api/v1/memory-settings": {
+      "get": {
+        "operationId": "settings",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Whether memory is paused (nothing written) and whether memories are recalled",
+        "tags": [
+          "Memory"
+        ]
+      },
+      "put": {
+        "operationId": "saveSettings",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Pause or resume memory, or switch recall off ({\"paused\": bool, \"recall\": bool})",
+        "tags": [
+          "Memory"
+        ]
+      }
+    },
+    "/api/v1/models": {
+      "get": {
+        "operationId": "models",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "List models from every configured provider, with capabilities and provider status",
+        "tags": [
+          "Models"
+        ]
+      }
+    },
+    "/api/v1/orchestrations": {
+      "get": {
+        "operationId": "list_5",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "knowledge_base_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "List multi-agent runs, most recent first, optionally for one knowledge base",
+        "tags": [
+          "Multi-agent"
+        ]
+      }
+    },
+    "/api/v1/orchestrations/{id}": {
+      "delete": {
+        "operationId": "delete_6",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Delete a multi-agent run with all its agents' history",
+        "tags": [
+          "Multi-agent"
+        ]
+      },
+      "get": {
+        "operationId": "get_4",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "The execution tree: plan, usage, answer and every agent with its steps",
+        "tags": [
+          "Multi-agent"
+        ]
+      }
+    },
+    "/api/v1/orchestrations/{id}/approvals/{approvalId}": {
+      "post": {
+        "operationId": "decide",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "approvalId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Approve or deny the paused action of one agent; the whole run then continues",
+        "tags": [
+          "Multi-agent"
+        ]
+      }
+    },
+    "/api/v1/orchestrations/{id}/plan": {
+      "post": {
+        "operationId": "plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Approve the plan as it is ({}) or replace it ({\"steps\": [{\"role\", \"task\"}]}); the run then starts",
+        "tags": [
+          "Multi-agent"
+        ]
+      }
+    },
+    "/api/v1/orchestrations/{id}/resume": {
+      "post": {
+        "operationId": "resume",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Continue a run that was interrupted (e.g. by a restart); finished steps are kept",
+        "tags": [
+          "Multi-agent"
+        ]
+      }
+    },
+    "/api/v1/orchestrations/{id}/stop": {
+      "post": {
+        "operationId": "stop",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Stop a run before its next step",
+        "tags": [
+          "Multi-agent"
+        ]
+      }
+    },
+    "/api/v1/prompts": {
+      "get": {
+        "operationId": "list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "List prompts with their latest version, optionally searched by name or description",
+        "tags": [
+          "Prompts"
+        ]
+      },
+      "post": {
+        "operationId": "create",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Create a prompt (version 1): name, description, template with {{variables}}, note",
+        "tags": [
+          "Prompts"
+        ]
+      }
+    },
+    "/api/v1/prompts/{id}": {
+      "delete": {
+        "operationId": "delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Delete a prompt and all its versions",
+        "tags": [
+          "Prompts"
+        ]
+      },
+      "get": {
+        "operationId": "get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "A prompt with all its versions",
+        "tags": [
+          "Prompts"
+        ]
+      },
+      "patch": {
+        "operationId": "update",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Rename a prompt or change its description",
+        "tags": [
+          "Prompts"
+        ]
+      }
+    },
+    "/api/v1/prompts/{id}/render": {
+      "post": {
+        "operationId": "render",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Preview a prompt rendered with values ({\"variables\": {...}, \"version\": n})",
+        "tags": [
+          "Prompts"
+        ]
+      }
+    },
+    "/api/v1/prompts/{id}/versions": {
+      "post": {
+        "operationId": "addVersion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Save a new version (template, note); earlier versions stay usable",
+        "tags": [
+          "Prompts"
+        ]
+      }
+    },
+    "/api/v1/providers": {
+      "get": {
+        "operationId": "providers",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "List model providers (API keys are never returned)",
+        "tags": [
+          "Models"
+        ]
+      },
+      "post": {
+        "operationId": "createProvider",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Register a provider; the API key is encrypted at rest",
+        "tags": [
+          "Models"
+        ]
+      }
+    },
+    "/api/v1/providers/{id}": {
+      "delete": {
+        "operationId": "deleteProvider",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Delete a provider",
+        "tags": [
+          "Models"
+        ]
+      },
+      "patch": {
+        "operationId": "updateProvider",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Edit a provider in place: base URL, enabled, prices, replace or clear the API key (the name and kind cannot change)",
+        "tags": [
+          "Models"
+        ]
+      }
+    },
+    "/api/v1/usage/summary": {
+      "get": {
+        "operationId": "usage",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Token usage and cost per model (measured vs estimated is flagged)",
+        "tags": [
+          "Models"
+        ]
+      }
+    }
+  }
 }
