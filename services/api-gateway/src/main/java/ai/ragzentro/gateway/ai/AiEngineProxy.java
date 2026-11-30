@@ -7,6 +7,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.Map;
 import java.util.UUID;
 
 import jakarta.servlet.http.HttpServletResponse;
@@ -81,13 +82,30 @@ public class AiEngineProxy {
         forward("POST", enginePath, publisher, "application/octet-stream", organizationId, null, out);
     }
 
+    /**
+     * Forwards a JSON body plus a fixed set of extra request headers the caller already validated
+     * (used for the MCP protocol headers). Never pass authentication headers here.
+     */
+    public void forwardWithHeaders(String enginePath, byte[] body, UUID organizationId, Map<String, String> headers,
+                                   HttpServletResponse out) throws IOException {
+        forward("POST", enginePath, HttpRequest.BodyPublishers.ofByteArray(body), "application/json", organizationId,
+            null, headers, out);
+    }
+
     private void forward(String method, String enginePath, HttpRequest.BodyPublisher publisher, String contentType,
                          UUID organizationId, String actor, HttpServletResponse out) throws IOException {
+        forward(method, enginePath, publisher, contentType, organizationId, actor, Map.of(), out);
+    }
+
+    private void forward(String method, String enginePath, HttpRequest.BodyPublisher publisher, String contentType,
+                         UUID organizationId, String actor, Map<String, String> extra, HttpServletResponse out)
+            throws IOException {
         HttpRequest.Builder req = HttpRequest.newBuilder(URI.create(config.baseUrl() + enginePath))
             .timeout(config.requestTimeout())
             .header("Accept", "application/json, text/event-stream")
             .header("X-Organization-ID", organizationId.toString())
             .method(method, publisher);
+        extra.forEach(req::header);
         if (contentType != null) {
             req.header("Content-Type", contentType);
         }

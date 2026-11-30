@@ -14,7 +14,7 @@ export interface Citation {
   cited: boolean;
   knowledge_base_id?: string | null;
   knowledge_base_name?: string | null;
-  kind?: "document" | "web" | "topic" | "data";
+  kind?: "document" | "web" | "topic" | "data" | "tool";
   url?: string | null;
   grade?: string | null;
   /** v0.9: knowledge-graph facts this passage states, e.g. "Priya Nair —manages→ Data Platform Team". */
@@ -27,6 +27,8 @@ export interface Citation {
   described_by?: string | null;
   /** v0.11: the SQL that produced a "data" source (a query result over the knowledge base's tables). */
   sql?: string | null;
+  /** v0.12: the "server.tool" whose output a "tool" source is. */
+  tool?: string | null;
 }
 
 export interface CorrectiveTrace {
@@ -152,7 +154,7 @@ export type Segment = { kind: "text"; text: string } | { kind: "cite"; id: strin
 /** Split an answer into text and citation markers ([S1], [S1, S2], [S1][S2]) for rendering. */
 export function segmentAnswer(answer: string): Segment[] {
   const out: Segment[] = [];
-  const re = /\[\s*([SWD]\d+(?:\s*[,;]\s*[SWD]\d+)*)\s*\]/gi;
+  const re = /\[\s*([SWDT]\d+(?:\s*[,;]\s*[SWDT]\d+)*)\s*\]/gi;
   let last = 0;
   for (const m of answer.matchAll(re)) {
     if (m.index > last) out.push({ kind: "text", text: answer.slice(last, m.index) });

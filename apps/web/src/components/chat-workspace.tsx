@@ -410,9 +410,16 @@ function SourceCard({ source, kbId }: { source: Citation; kbId: string }) {
           {source.url}
         </a>
       ) : (
-        <Link className="mt-1 inline-block text-accent underline" href={`/knowledge/${source.knowledge_base_id ?? kbId}?doc=${source.document_id}`}>
-          Open in Document Explorer
-        </Link>
+        <p className="mt-1 flex flex-wrap gap-x-3">
+          <Link className="text-accent underline" href={`/knowledge/${source.knowledge_base_id ?? kbId}?doc=${source.document_id}`}>
+            Open in Document Explorer
+          </Link>
+          {source.url && (
+            <a className="break-all text-accent underline" href={source.url} target="_blank" rel="noopener noreferrer nofollow">
+              Original source
+            </a>
+          )}
+        </p>
       )}
     </div>
   );

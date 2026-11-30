@@ -151,3 +151,36 @@ test("real backend path: gateway down is reported on the agents page", async ({ 
   await page.goto("/agents");
   await expect(page.getByRole("alert").first()).toBeVisible();
 });
+
+test("an MCP tool that is not marked read-only asks first, and tool results are cited", async ({ page }) => {
+  await mockApi(page);
+  const pending = step(1, { tool: "mcp_orders_send_note", input: { to: "ops" }, observation: "Waiting for a person to approve this action.",
+    status: "awaiting_approval", passages: 0 });
+  await page.route(`**/api/knowledge-bases/${KB_ID}/agent-runs`, (r) => r.fulfill({
+    headers: { "Content-Type": "text/event-stream" },
+    body: sse([
+      ["run", { id: RUN_ID, budgets: BUDGETS, tools: ["search", "mcp_orders_send_note"] }],
+      ["step", pending],
+      ["approval", { id: APPROVAL_ID, step: 1, tool: "mcp_orders_send_note", input: { to: "ops" } }],
+      ["done", run({ status: "awaiting_approval", answer: null, answer_status: null, citations: [], verification: null })],
+    ]),
+  }));
+  const toolCitation = { ...CITATION, source: "T1", kind: "tool", tool: "orders.send_note", title: "Tool result: orders.send_note",
+    excerpt: "Note sent to ops.", chunk_id: "", document_id: "" };
+  await page.route(`**/api/agent-runs/${RUN_ID}/approvals/${APPROVAL_ID}`, (r) => r.fulfill({
+    headers: { "Content-Type": "text/event-stream" },
+    body: sse([
+      ["step", { ...pending, status: "ok", observation: "orders.send_note returned: Note sent to ops." }],
+      ["answer", { ...ANSWER, answer: "I sent the note [T1].", citations: [toolCitation] }],
+      ["done", run()],
+    ]),
+  }));
+  await page.goto("/agents");
+  await page.getByLabel("Task for the agent").fill("Tell ops to restock");
+  await page.getByRole("button", { name: "Run agent" }).click();
+  const approval = page.getByRole("region", { name: "Approval needed" });
+  await expect(approval).toContainText("The agent wants to run “mcp_orders_send_note”");
+  await expect(approval).toContainText("external MCP tool that is not marked read-only");
+  await approval.getByRole("button", { name: "Approve" }).click();
+  await expect(page.getByRole("list", { name: "Cited sources" })).toContainText("(from the orders.send_note tool)");
+});

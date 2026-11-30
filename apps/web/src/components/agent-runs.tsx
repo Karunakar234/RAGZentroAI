@@ -215,7 +215,8 @@ export function AgentRuns() {
             <CardTitle>Research with an agent{kb ? ` in “${kb.name}”` : ""}</CardTitle>
             <CardDescription>
               The agent searches and reads your documents step by step until it can answer, within the budgets you set.
-              Its tools are read-only; any action with side effects would wait for your approval. Every step is saved.
+              Built-in tools are read-only. Connected MCP tools wait for your approval unless an administrator marked
+              them read-only (<Link className="text-accent underline" href="/mcp">MCP Tools</Link>). Every step is saved.
             </CardDescription>
           </Card>
         )}
@@ -252,7 +253,11 @@ export function AgentRuns() {
               <ShieldAlert aria-hidden="true" className="h-4 w-4 text-warn" />
               <CardTitle className="text-base">The agent wants to run “{live.approval.tool}”</CardTitle>
             </div>
-            <CardDescription>This action has side effects, so it only runs if you approve it.</CardDescription>
+            <CardDescription>
+              {live.approval.tool.startsWith("mcp_")
+                ? "This is an external MCP tool that is not marked read-only, so it only runs if you approve it."
+                : "This action has side effects, so it only runs if you approve it."}
+            </CardDescription>
             <pre className="overflow-x-auto rounded-lg bg-glass-strong p-2 text-xs">{JSON.stringify(live.approval.input, null, 2)}</pre>
             <div className="flex gap-2">
               <Button onClick={() => decide(true)} disabled={busy}><Check aria-hidden="true" className="h-4 w-4" /> Approve</Button>
@@ -287,6 +292,7 @@ export function AgentRuns() {
                   <li key={c.source}><span className="font-medium text-fg">[{c.source}]</span> {c.url
                     ? <a className="text-accent underline" href={c.url} target="_blank" rel="noopener noreferrer nofollow">{c.title}</a>
                     : citationLabel(c)}
+                    {c.kind === "tool" && c.tool && <span className="text-muted"> (from the {c.tool} tool)</span>}
                     {c.kind === "data" && (
                       <>
                         <TableView text={c.excerpt} />
