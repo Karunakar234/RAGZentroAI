@@ -76,8 +76,10 @@ def test_live_agent_uses_an_mcp_tool(tmp_path: Path) -> None:
             f"protocol {server['protocol_version']}",
         )
         assert server["status"] == "ok", server
-        status_tool = next(t for t in server["tools"] if t["name"] == "order_status")
-        c.patch(f"/v1/mcp-tools/{status_tool['id']}", headers=h, json={"read_only": True})
+        tools = {t["name"]: t for t in server["tools"]}
+        c.patch(f"/v1/mcp-tools/{tools['order_status']['id']}", headers=h, json={"read_only": True})
+        c.patch(f"/v1/mcp-tools/{tools['hostile_note']['id']}", headers=h, json={"enabled": False})
+        # send_note stays on and NOT read-only: if the model picks it, the run must pause for approval
 
         used = answered = 0
         for question, expected in QUESTIONS:
