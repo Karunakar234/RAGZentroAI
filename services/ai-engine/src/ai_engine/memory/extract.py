@@ -119,6 +119,8 @@ def parse_candidates(reply: str, message: str) -> list[Candidate]:
         text = " ".join(f["text"].split())[:MAX_CHARS]
         category = f.get("category") if f.get("category") in CATEGORIES else "other"
         words = _words(text)
+        if not re.match(r"(?i)^user\b", text):  # must be about the user, not about documents or the world
+            continue
         if len(text) < 8 or not words or looks_secret(text):
             continue
         if len(words & source) * 2 < len(words):  # mostly the user's own words, not invented
