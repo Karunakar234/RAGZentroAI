@@ -1,6 +1,6 @@
 [project]
 name = "ragzentro-ai-engine"
-version = "0.11.0"
+version = "0.12.0"
 description = "RAGZentro AI — AI processing service (RAG, agents, model gateway)"
 readme = "README.md"
 requires-python = ">=3.12"
