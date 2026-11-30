@@ -51,6 +51,9 @@ from ai_engine.mcp.api import McpContext, build_mcp_admin_router
 from ai_engine.mcp.server import build_mcp_router
 from ai_engine.mcp.service import McpService, parse_stdio_servers
 from ai_engine.mcp.store import McpStore
+from ai_engine.memory.api import MemoryContext, build_memory_router
+from ai_engine.memory.service import MemoryService
+from ai_engine.memory.store import MemoryStore
 from ai_engine.observability import CorrelationIdMiddleware, configure_logging
 from ai_engine.rag.api import RagContext, build_rag_router
 from ai_engine.rag.service import RagService
@@ -150,6 +153,7 @@ def create_app(
             app.state.data = None
             app.state.mcp = None
             app.state.connectors = None
+            app.state.memory = None
             if db is not None:
                 ingestion_store = IngestionStore(db)
                 graph_store = GraphStore(db)
@@ -240,6 +244,15 @@ def create_app(
                 )
                 stack.push_async_callback(sync_service.stop)
                 app.state.connectors = ConnectorContext(connector_store, sync_service, ingestion_store)
+                memory_store = MemoryStore(db)
+                memory_service = MemoryService(
+                    memory_store,
+                    app.state.llm.service,
+                    retention_days=settings.memory_retention_days,
+                    recall_k=settings.memory_recall_k,
+                    recall_chars=settings.memory_recall_chars,
+                )
+                app.state.memory = MemoryContext(memory_store, memory_service)
                 conversations = ConversationStore(db)
                 web = (
                     SearxngSearch(settings.web_search_url, llm_client, resolver, allow_private)
@@ -254,6 +267,7 @@ def create_app(
                         web=web,
                         graph=graph_store,
                         data=data_store,
+                        memory=memory_service,
                     ),
                     conversations=conversations,
                     ingestion=ingestion_store,
@@ -273,6 +287,7 @@ def create_app(
                         extra_tools=agent_tools,
                         data=data_store,
                         mcp=mcp_service,
+                        memory=memory_service,
                     ),
                     store=agent_store,
                     ingestion=ingestion_store,
@@ -359,6 +374,7 @@ def create_app(
     app.include_router(build_mcp_admin_router(require_internal_token))
     app.include_router(build_mcp_router(require_internal_token))
     app.include_router(build_connector_router(require_internal_token))
+    app.include_router(build_memory_router(require_internal_token))
     return app
 
 

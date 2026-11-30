@@ -552,6 +552,40 @@ BEGIN
   END IF;
 END $$;
 
+-- 27. memories are isolated per organization; a replaced version must belong to the same user
+SET app.current_org = '00000000-0000-0000-0000-00000000000a';
+INSERT INTO memories (id, organization_id, user_key, kind, category, content, normalized, source_kind)
+  VALUES ('00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-00000000000a', 'ana', 'fact',
+          'preference', 'Prefers short answers', 'prefers short answers', 'message');
+DO $$
+BEGIN
+  BEGIN
+    INSERT INTO memories (organization_id, user_key, kind, content, normalized, source_kind)
+      VALUES ('00000000-0000-0000-0000-00000000000a', 'ana', 'fact', 'Prefers short answers', 'prefers short answers', 'message');
+    RAISE EXCEPTION 'duplicate active memory accepted';
+  EXCEPTION WHEN unique_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO memories (organization_id, user_key, kind, content, normalized, source_kind, replaces)
+      VALUES ('00000000-0000-0000-0000-00000000000a', 'bo', 'fact', 'x', 'x', 'message', '00000000-0000-0000-0000-0000000000f1');
+    RAISE EXCEPTION 'another user replaced a memory';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO memories (organization_id, user_key, kind, content, normalized, source_kind)
+      VALUES ('00000000-0000-0000-0000-00000000000a', 'ana', 'secret', 'x', 'x', 'message');
+    RAISE EXCEPTION 'unknown memory kind accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+END $$;
+SET app.current_org = '00000000-0000-0000-0000-00000000000b';
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM memories) <> 0 THEN RAISE EXCEPTION 'tenant B can see tenant A memories'; END IF;
+END $$;
+SET app.current_org = '00000000-0000-0000-0000-00000000000a';
+DELETE FROM memories WHERE id = '00000000-0000-0000-0000-0000000000f1';
+
 -- 18. conversations and messages are tenant-isolated, and cascade with their knowledge base
 SET app.current_org = '00000000-0000-0000-0000-00000000000a';
 INSERT INTO conversations (id, organization_id, knowledge_base_id, title, model)

@@ -74,7 +74,8 @@ ignore = ["S101"]  # assert is fine in tests
 "src/ai_engine/corrective/verify.py" = ["E501"]
 "src/ai_engine/mcp/client.py" = ["ASYNC109"]  # protocol timeouts are per request, passed down on purpose
 "src/ai_engine/mcp/store.py" = ["E501"]  # SQL
-"src/ai_engine/connectors/store.py" = ["E501"]  # SQL  # prompt text  # prompt text reads better unwrapped  # long SQL literals read better unwrapped
+"src/ai_engine/connectors/store.py" = ["E501"]  # SQL
+"src/ai_engine/memory/*.py" = ["E501"]  # SQL and prompt text  # prompt text  # prompt text reads better unwrapped  # long SQL literals read better unwrapped
 
 [tool.mypy]
 strict = true

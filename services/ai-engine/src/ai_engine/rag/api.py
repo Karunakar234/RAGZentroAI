@@ -12,6 +12,7 @@ from ai_engine.ingestion.api import jsonable
 from ai_engine.ingestion.store import IngestionStore
 from ai_engine.llm.api import Org, problem
 from ai_engine.llm.types import MAX_FALLBACKS, split_model_id
+from ai_engine.memory.api import User
 from ai_engine.observability import correlation_id_var
 from ai_engine.rag.service import ChatTurn, RagService, collect
 from ai_engine.rag.store import ConversationStore
@@ -59,6 +60,7 @@ class ChatIn(BaseModel):
     verify: Literal["off", "lexical", "model"] = "lexical"
     web_fallback: bool = False  # also needs RAGZ_WEB_SEARCH_URL on the server
     data: Literal["off", "auto"] = "auto"  # query the knowledge base's tables (v0.11)
+    memory: Literal["off", "auto"] = "auto"  # recall and remember the user's own statements (v0.13)
 
     @field_validator("model")
     @classmethod
@@ -85,7 +87,7 @@ def build_rag_router(require_token: Any) -> APIRouter:
     router = APIRouter(prefix="/v1", dependencies=[Depends(require_token)], tags=["chat"])
 
     @router.post("/knowledge-bases/{kb_id}/chat", response_model=None)
-    async def chat(kb_id: UUID, body: ChatIn, org: Org, c: Rctx) -> Response:
+    async def chat(kb_id: UUID, body: ChatIn, org: Org, c: Rctx, user: User) -> Response:
         kb = await c.ingestion.get_kb(org, kb_id)
         if kb is None:
             return problem(404, "Not found", "No such knowledge base.", "not_found")
@@ -122,6 +124,8 @@ def build_rag_router(require_token: Any) -> APIRouter:
             verify=body.verify,
             web_fallback=body.web_fallback,
             data=body.data,
+            memory=body.memory,
+            user=user,
         )
         if (body.strategy or kb["retrieval_strategy"]) == "hybrid_rerank" and not kb["rerank_model"]:
             return problem(

@@ -17,6 +17,7 @@ from ai_engine.ingestion.api import jsonable
 from ai_engine.ingestion.store import IngestionStore
 from ai_engine.llm.api import Org, problem
 from ai_engine.llm.types import split_model_id
+from ai_engine.memory.api import User
 from ai_engine.observability import correlation_id_var
 
 
@@ -49,6 +50,7 @@ class RunIn(BaseModel):
     context_budget_tokens: int = Field(default=3000, ge=300, le=32_000)
     web_search: bool = False  # also needs RAGZ_WEB_SEARCH_URL on the server
     mcp: bool = True  # offer the organization's enabled MCP tools (v0.12)
+    memory: bool = True  # use and record the user's memory (v0.13)
     stream: bool = True
 
     @field_validator("model")
@@ -107,7 +109,7 @@ def build_agent_router(require_token: Any) -> APIRouter:
     router = APIRouter(prefix="/v1", dependencies=[Depends(require_token)], tags=["agents"])
 
     @router.post("/knowledge-bases/{kb_id}/agent-runs", response_model=None)
-    async def start(kb_id: UUID, body: RunIn, org: Org, c: Actx) -> Response:
+    async def start(kb_id: UUID, body: RunIn, org: Org, c: Actx, user: User) -> Response:
         kb = await c.ingestion.get_kb(org, kb_id)
         if kb is None:
             return problem(404, "Not found", "No such knowledge base.", "not_found")
@@ -123,6 +125,8 @@ def build_agent_router(require_token: Any) -> APIRouter:
             context_budget_tokens=body.context_budget_tokens,
             web_search=body.web_search,
             mcp=body.mcp,
+            memory=body.memory,
+            user=user,
         )
         events = c.service.start(
             org, kb, body.question, body.model, body.budgets, options, correlation_id_var.get()

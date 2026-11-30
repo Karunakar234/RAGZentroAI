@@ -58,6 +58,11 @@ class Settings(BaseSettings):
     # ---- corrective RAG (v0.7)
     web_search_url: str | None = None  # SearXNG base URL; web fallback stays off when unset
 
+    # ---- memory (v0.13)
+    memory_retention_days: int = Field(default=365, ge=1, le=3650)  # unused memories are deleted after this
+    memory_recall_k: int = Field(default=5, ge=0, le=20)
+    memory_recall_chars: int = Field(default=1500, ge=0, le=8000)
+
     # ---- connectors & MCP (v0.12)
     # Local (stdio) MCP servers tenants may enable, chosen by key. JSON, set by the OPERATOR only, e.g.
     # {"files": {"command": ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/srv/share"],

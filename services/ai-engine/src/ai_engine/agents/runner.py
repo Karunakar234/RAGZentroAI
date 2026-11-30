@@ -8,6 +8,7 @@ run paused for a human approval resumes from storage rather than from process me
 import asyncio
 import contextlib
 import json
+import logging
 import re
 import time
 from collections.abc import AsyncIterator, Callable
@@ -35,6 +36,7 @@ from ai_engine.rag.prompt import (
 )
 from ai_engine.retrieval.retriever import Retriever
 
+log = logging.getLogger(__name__)
 MAX_CONSECUTIVE_FAILURES = 3
 MAX_SOURCES = 8
 NOTE_CHARS = 300
@@ -79,6 +81,8 @@ class RunOptions:
     context_budget_tokens: int = 3_000
     web_search: bool = False
     mcp: bool = True  # v0.12: offer the organization's enabled MCP tools
+    memory: bool = True  # v0.13: recall the user's memories for the answer, record the run as an episode
+    user: str = "default"  # the authenticated principal whose memories these are
 
     def as_json(self) -> dict[str, Any]:
         return self.__dict__.copy()
@@ -220,7 +224,9 @@ class AgentService:
         extra_tools: Callable[[], list[Tool]] | None = None,
         data: DataStore | None = None,
         mcp: Any = None,
+        memory: Any = None,
     ) -> None:
+        self.memory = memory  # MemoryService (v0.13)
         self.data = data
         self.mcp = mcp  # McpService (v0.12); its tools need approval unless marked read-only
         self.store, self.ingestion, self.retriever, self.models = store, ingestion, retriever, models
@@ -601,7 +607,19 @@ class AgentService:
                 )  # evidence gate: no model call
             else:
                 self._check_hard_limits(state)
-                messages = build_messages(state.question, sources, [], 1_000_000)
+                memories: list[Any] = []
+                if self.memory is not None and state.options.memory:
+                    try:
+                        memories = await self.memory.recall(
+                            state.org,
+                            state.options.user,
+                            state.question,
+                            state.kb.get("embedding_model"),
+                            state.cid,
+                        )
+                    except Exception:
+                        log.exception("memory recall failed")
+                messages = build_messages(state.question, sources, [], 1_000_000, memories=memories)
                 answer = await self._call(
                     state, messages, state.options.max_tokens, state.options.temperature
                 )
@@ -641,6 +659,18 @@ class AgentService:
             state.org, state.run_id, answer=answer, citations=citations, verification=verification
         )
         await self._finish(state, "stopped" if stop_reason else "succeeded", stop_reason)
+        if self.memory is not None and state.options.memory:
+            try:
+                await self.memory.episode(
+                    state.org,
+                    state.options.user,
+                    state.run_id,
+                    state.question,
+                    status,
+                    [s.title for s in sources if s.cited],
+                )
+            except Exception:
+                log.exception("memory episode failed")
         yield (
             "answer",
             {

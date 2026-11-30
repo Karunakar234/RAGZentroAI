@@ -14,6 +14,7 @@ the retrieved sources turn out not to contain the answer.
 
 import asyncio
 import json
+import logging
 import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
@@ -51,6 +52,9 @@ CHITCHAT_REPLY = (
 )
 
 
+log = logging.getLogger(__name__)
+
+
 @dataclass
 class ChatTurn:
     knowledge_base: dict[str, Any]
@@ -73,6 +77,8 @@ class ChatTurn:
     verify: str = "lexical"  # "off" | "lexical" | "model"
     web_fallback: bool = False
     data: str = "auto"  # "off" | "auto": also query the knowledge base's tables (v0.11)
+    memory: str = "auto"  # "off" | "auto": recall and remember (v0.13)
+    user: str = "default"  # the authenticated principal (from the gateway), whose memories these are
 
 
 def source_link(uri: Any) -> str | None:
@@ -99,8 +105,10 @@ class RagService:
         web: SearxngSearch | None = None,
         graph: GraphStore | None = None,
         data: DataStore | None = None,
+        memory: Any = None,
     ) -> None:
         self.data = data
+        self.memory = memory  # MemoryService (v0.13)
         self.retriever = retriever
         self.conversations = conversations
         self.models = models
@@ -381,6 +389,38 @@ class RagService:
         ]
 
     async def chat(self, org: UUID, turn: ChatTurn, cid: str) -> AsyncIterator[str]:
+        """Run one turn, then (memory on) remember what the user said about themselves in it."""
+        state: dict[str, Any] = {}
+        async for chunk in self._chat(org, turn, cid, state):
+            yield chunk
+        if self.memory is not None and turn.memory == "auto" and "user_msg" in state:
+            try:
+                await self.memory.remember(
+                    org,
+                    turn.user,
+                    turn.message,
+                    chat_model=turn.model,
+                    embed_model=turn.knowledge_base.get("embedding_model"),
+                    message_id=state["user_msg"],
+                    conversation_id=state["conv"],
+                    cid=cid,
+                )
+            except Exception:  # memory is best effort; the answer has been delivered
+                log.exception("memory write failed")
+
+    async def _recall(self, org: UUID, turn: ChatTurn, query: str, cid: str) -> list[Any]:
+        if self.memory is None or turn.memory != "auto":
+            return []
+        try:
+            recalled: list[Any] = await self.memory.recall(
+                org, turn.user, query, turn.knowledge_base.get("embedding_model"), cid
+            )
+            return recalled
+        except Exception:
+            log.exception("memory recall failed")
+            return []
+
+    async def _chat(self, org: UUID, turn: ChatTurn, cid: str, state: dict[str, Any]) -> AsyncIterator[str]:
         """Run one turn. The caller has verified that the knowledge base (and conversation) exist."""
         conv_id = turn.conversation_id
         if conv_id is None:
@@ -391,6 +431,7 @@ class RagService:
             history = await self.conversations.history(org, conv_id, HISTORY_FETCH)
         history = fit_history(history, turn.history_budget_tokens)
         user_msg = await self.conversations.add_message(org, conv_id, role="user", content=turn.message)
+        state.update(conv=conv_id, user_msg=user_msg)
 
         try:
             query = await self._standalone(org, turn, history, cid)
@@ -453,11 +494,13 @@ class RagService:
                     "status": "insufficient_evidence",
                     "citations": [],
                     "model_called": False,
+                    "memories_used": [],
                 },
             )
             return
 
         uncovered = (info.get("corrective") or {}).get("uncovered") or []
+        memories = await self._recall(org, turn, query, cid)
         messages = build_messages(
             query if history else turn.message,
             sources,
@@ -465,6 +508,7 @@ class RagService:
             1_000_000,
             sub_questions=plan.sub_questions,
             uncovered=uncovered,
+            memories=memories,
         )
         request = ChatRequest(
             model=turn.model,
@@ -521,6 +565,7 @@ class RagService:
                             "uncited": status == "complete" and not cited,
                             "verification": verification,
                             "used_web": any(s.kind == "web" for s in sources),
+                            "memories_used": [m.public(f"M{i}") for i, m in enumerate(memories, start=1)],
                         },
                     )
                     outcome["persisted"] = True
@@ -563,6 +608,7 @@ class RagService:
                 "intent": "chitchat",
                 "citations": [],
                 "model_called": False,
+                "memories_used": [],
             },
         )
 
