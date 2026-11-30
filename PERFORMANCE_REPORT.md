@@ -1,6 +1,15 @@
 # Performance Report
 
-_Version 0.14.0 · 2026-11-30 · Sandbox: Linux x86_64, 16 vCPU, 7 GB RAM. Loopback, single client, sequential requests; no load testing yet._
+_Version 0.15.0 · 2026-11-30 · Sandbox: Linux x86_64, 16 vCPU, 7 GB RAM. Loopback, single client, sequential requests; no load testing yet._
+
+## v0.15 measurements (web, local production build, 30 sequential requests after 3 warm-ups)
+| Page (rendered per request with a CSP nonce) | p50 | p95 |
+|---|---|---|
+| `/` | 11.6 ms | 16.3 ms |
+| `/agents` | 9.5 ms | 13.2 ms |
+| `/prompts` | 9.5 ms | 13.6 ms |
+
+The cost of turning Cache Components off. The same pages were not measured as static files, so no before/after ratio is claimed. API-key lookups add one indexed query per request at most every 30 s per key (cached), plus a `last_used_at` update at most once a minute.
 
 ## v0.14 measurements (multi-agent, `qwen3:0.6b` on the CI CPU runner, 3 two-part questions, 6 facts)
 | Run | Single agent: facts / model calls / time | Team: facts / model calls / time | Note |

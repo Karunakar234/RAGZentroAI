@@ -10,7 +10,7 @@
 ## Runtime components (v0.1)
 | Component | Tech | Responsibility | Port |
 |---|---|---|---|
-| `apps/web` | Next.js 16 (App Router, Cache Components), React 19, Tailwind 4, TanStack Query | UI. Its `/api/*` routes are a backend-for-frontend (BFF), so internal URLs never reach the browser | 3000 |
+| `apps/web` | Next.js 16 (App Router, per-request rendering with a CSP nonce), React 19, Tailwind 4, TanStack Query | UI. Its `/api/*` routes are a backend-for-frontend (BFF), so internal URLs never reach the browser | 3000 |
 | `services/api-gateway` | Java 21, Spring Boot 4.1, Spring Security 7, Flyway, springdoc 3.1 | Public REST API, authN/Z (deny-by-default), tenancy, schema migrations, orchestration | 8080 |
 | `services/ai-engine` | Python 3.12+, FastAPI, Pydantic 2 | AI processing: model gateway, RAG strategies, agents, ingestion (as modules) | 8001 |
 | PostgreSQL 16 + pgvector | | Relational data, vectors (HNSW, cosine), full-text (GIN), RLS tenant isolation | 5432 |
@@ -169,6 +169,15 @@ task ─▶ supervisor plan (≤4 steps, validated in code; optional human revie
 orchestrations (V14, RLS) 1─n agent_runs(orchestration_id, step_index, role) 1─n agent_steps
 ```
 See ADR-030.
+
+## Workspace, keys and SDKs (v0.15)
+```
+browser ──▶ web proxy.ts (nonce CSP per request) ──▶ pages ──▶ BFF /api/* ──▶ gateway
+other apps ──SDK (TS/Python, generated from sdks/openapi.json)──▶ gateway /api/v1 (Bearer rgz_<org>_<secret>)
+gateway ApiKeyStore: SET app.current_org = <org from key>; SELECT … WHERE key_hash = sha256(key)   (RLS-scoped, 30 s cache)
+chat / agent {"prompt": {id, version, variables}} ──▶ prompts/render.py ({{name}} only) ──▶ user message
+```
+See ADR-031.
 
 ## Data model (V1)
 `organizations` → `users`, `knowledge_bases` → `documents` → `document_chunks` (embedding `vector(768)`, generated `tsvector`, `parent_chunk_id` for parent-child retrieval) and `audit_events`. Every tenant-owned table has `organization_id` and a **forced RLS policy** keyed on the session setting `app.current_org`. When the setting is missing, queries return zero rows (fail closed).

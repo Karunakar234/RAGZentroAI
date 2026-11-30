@@ -246,3 +246,17 @@ Next.js 16.4.6 · React 19.3 · Tailwind 4.3 · TanStack Query 5.108 · Spring B
 
 **Consequences.** Every agent's steps are in the same tables as single-agent runs, so history, approvals and tests carry over. Specialists cannot negotiate with each other (no free-form messages), which limits what the team can do but keeps the injection surface to evidence that already goes through `render_sources`.
 
+## ADR-031: Nonce CSP over Cache Components; organization keys scoped by RLS; prompts as user text; SDKs generated from the live spec (accepted, v0.15)
+**Context.** v0.15 needed a strict web CSP, API keys for other apps, a prompt library and SDKs. Next.js documents that partial prerendering (Cache Components) is incompatible with nonce-based CSP: the prerendered shell's inline scripts carry no nonce. We verified it: with Cache Components on, every page logged CSP violations and did not hydrate.
+
+**Decision.**
+- **CSP:** Cache Components are off and the root layout reads the request, so every page renders per request and Next.js puts the nonce from `src/proxy.ts` on each script. The policy has no `unsafe-inline`. Measured cost: p50 about 10 ms per page render locally. The pages fetch their data in the browser anyway.
+- **API keys:** keys read `rgz_<org>_<secret>`. The gateway stores only the SHA-256 digest and looks it up inside a transaction scoped to the organization named in the key, under forced RLS. A key naming another organization matches nothing, so no `SECURITY DEFINER` lookup function is needed. Valid lookups are cached for 30 s; a database error rejects the key.
+- **Prompts:** templates support `{{name}}` substitution only, in one pass, and render into the user's message, never the system prompt.
+- **SDKs:** generated from a committed, normalized copy of the gateway's OpenAPI document (90 operations). CI compares it with the running gateway and runs both SDKs against the stack. Neither SDK has runtime dependencies.
+
+**Consequences.**
+- Pages are no longer prerendered.
+- Revoking a key takes up to 30 s to reach other gateway instances.
+- The SDKs are typed by operation, not by payload, until the gateway declares schemas (v0.17).
+

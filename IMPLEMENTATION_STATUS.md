@@ -1,6 +1,6 @@
 # Implementation Status
 
-_Last updated: 2026-11-30 · Current version: **0.14.0** · Previous: 0.13.0_
+_Last updated: 2026-11-30 · Current version: **0.15.0** · Previous: 0.14.0_
 
 Legend: ✅ verified by tests that actually ran (locally or in CI) · 🟡 implemented, verification pending · ⬜ not started
 
@@ -41,8 +41,8 @@ Monorepo, Next.js / Spring Boot / FastAPI services, PostgreSQL + pgvector, RLS t
 | Vision input | v0.10 |
 | Rate limiting and spending limits | v0.18 |
 | Provider health history / circuit breaker | v0.19 |
-| Editing a provider (delete + re-add today) | v0.15 |
-| Mobile navigation menu; web Content-Security-Policy | v0.15 |
+| Editing a provider ✅ shipped in v0.15 | v0.15 |
+| Mobile navigation menu; web Content-Security-Policy ✅ shipped in v0.15 | v0.15 |
 
 ## v0.3: Document ingestion & indexing (✅ complete, verified 2026-11-28)
 | Area | Item | Status | Evidence |
@@ -94,7 +94,7 @@ Monorepo, Next.js / Spring Boot / FastAPI services, PostgreSQL + pgvector, RLS t
 | Faithfulness checking (is each sentence supported by its citation?) and retrieval-quality metrics | v0.7 / v0.17 |
 | Hybrid (keyword + vector) retrieval and reranking; today it is vector-only | v0.5 |
 | Chat across several knowledge bases at once | v0.6 |
-| Renaming conversations, sharing, exporting | v0.15 |
+| Renaming and exporting conversations ✅ shipped in v0.15; sharing | v0.18 |
 | Token-budget-aware history (it is fixed at 3 exchanges and 4,000 characters per message) | v0.6 |
 | Rate limits and spending limits on chat | v0.18 |
 
@@ -353,9 +353,9 @@ Monorepo, Next.js / Spring Boot / FastAPI services, PostgreSQL + pgvector, RLS t
 ### Not in v0.10 (tracked, not claimed)
 | Item | Planned |
 |---|---|
-| OCR languages beyond English (install `tesseract-ocr-<lang>`; per-knowledge-base language setting) | v0.15 |
-| PDF tables with merged cells or without column gaps (spreadsheets as tables shipped in v0.11) | v0.15 |
-| Bounding boxes: highlighting the cited region of a page | v0.15 |
+| OCR languages beyond English (install `tesseract-ocr-<lang>`; per-knowledge-base language setting) | v0.17 (moved from v0.15) |
+| PDF tables with merged cells or without column gaps (spreadsheets as tables shipped in v0.11) | v0.17 (moved from v0.15) |
+| Bounding boxes: highlighting the cited region of a page | v0.17 (moved from v0.15) |
 | Audio/video transcription | v0.19 |
 | A larger OCR/vision evaluation on real scans | v0.17 |
 
@@ -401,7 +401,7 @@ Monorepo, Next.js / Spring Boot / FastAPI services, PostgreSQL + pgvector, RLS t
 |---|---|
 | Live queries against external databases (today: snapshots, re-synced on demand) and scheduled re-sync | v0.16 |
 | MySQL, SQL Server, SQLite file and warehouse sources | v0.16 |
-| Dates and booleans as their own column types (today: text) | v0.15 |
+| Dates and booleans as their own column types (today: text) | v0.17 (moved from v0.15) |
 | Role-based access to data sources (any member of the organization can manage them today) | v0.18 |
 | A larger text-to-SQL evaluation with bigger models | v0.17 |
 
@@ -447,7 +447,7 @@ Monorepo, Next.js / Spring Boot / FastAPI services, PostgreSQL + pgvector, RLS t
 |---|---|
 | Google Drive, Confluence, Notion and other OAuth connectors (OAuth client flows) | v0.16 |
 | Scheduled syncs (today: on demand) and incremental web crawling with conditional requests | v0.16 |
-| MCP resources, prompts, sampling and elicitation (tools only today); MCP OAuth authorization | v0.15 |
+| MCP resources, prompts, sampling and elicitation (tools only today); MCP OAuth authorization | v0.17 (moved from v0.15) |
 | Keeping a stdio MCP server running between calls (today: one process per call) | v0.19 |
 | Per-role permissions on who may mark tools read-only or manage connectors | v0.18 |
 
@@ -513,16 +513,39 @@ Monorepo, Next.js / Spring Boot / FastAPI services, PostgreSQL + pgvector, RLS t
 | A planner that re-plans after seeing results | v0.16 |
 | Model-based verification by default; quality benchmark with a larger model | v0.17 |
 
-## Overall progress
-14 of 20 releases verified complete (v0.1–v0.14). Counted by releases, not by estimated effort.
+## v0.15: Complete frontend workspace (✅ complete, verified 2026-11-30)
+| Area | Item | Status | Evidence |
+|---|---|---|---|
+| Navigation | RAG Strategy Studio, Prompt Library, Embeddings, Developer Portal, API Keys, Settings added with real data; every available link answers 200 with a page heading | ✅ | E2E (all navigation links, desktop + mobile) |
+| Command palette | Ctrl/Cmd+K or header button; pages, actions, knowledge bases, documents, conversations, agent and multi-agent runs; arrow keys, Enter, Esc; native modal dialog keeps focus | ✅ | 4 unit + E2E with axe |
+| Mobile | Menu drawer with the full navigation below the md breakpoint | ✅ | E2E (mobile project) with axe |
+| CSP | Nonce per request from `src/proxy.ts`; `script-src 'self' 'nonce-…' 'strict-dynamic'`, no `unsafe-inline`; Cache Components turned off because a prerendered shell cannot carry a nonce (ADR-031) | ✅ | E2E (header, fresh nonce, hydration, no violations on 5 pages) + Docker smoke |
+| API keys | `rgz_<org>_<secret>`, SHA-256 only, shown once, list by hint, expiry, revoke; looked up under the key's organization RLS; principal `key-<id>`; 30 s cache, fail closed | ✅ | gateway integration as `ragz_app` (4) + E2E + SDK integration (revoked key → 401) |
+| Developer Portal | Operations from the gateway's live OpenAPI, filter, curl examples (key as a shell variable), SDK snippets | ✅ | 3 unit + E2E with axe |
+| SDKs | TypeScript (no dependencies) and Python (standard library) generated from `sdks/openapi.json` (90 operations); streaming helpers; CI checks the snapshot against the running gateway and runs both against the stack | ✅ | generator 3, TS 6, Python 7 unit tests + Docker-job integration |
+| Conversations / providers | Rename, export (Markdown/JSON with sources); edit a provider's URL, key (replace/clear), enabled, prices in place | ✅ | DB integration + gateway + E2E |
+| Prompt Library | V15 `prompts` + `prompt_versions` (RLS, same-org trigger); `{{variable}}` templates rendered into the user message only; versions, preview, render, use in chat/agents (`"prompt": {"id", "version", "variables"}`) | ✅ | 14 unit + 5 DB integration + gateway + E2E |
 
-## Next milestone: v0.15 Complete frontend workspace
+**v0.15 acceptance criteria:** 1 ✅ · 2 ✅ · 3 ✅ (nonce CSP required turning Cache Components off; ADR-031) · 4 ✅ (keys hashed and organization-scoped; roles arrive in v0.18) · 5 ✅ (packages live in the repo; not published to npm/PyPI) · 6 ✅ (sharing conversations moved to v0.18) · 7 ✅ · 8 ✅
+
+### Not in v0.15 (tracked, not claimed)
+| Item | Planned |
+|---|---|
+| Publishing the SDKs to npm and PyPI (needs the owner's accounts) | owner decision |
+| Typed request/response models in the SDKs (most gateway routes forward JSON without a schema today) | v0.17 |
+| API key scopes (read-only, per knowledge base) and per-key rate limits | v0.18 |
+| Choosing a stored prompt directly in the chat composer (today: "Ask in chat" from the library, or the API) | v0.16 |
+
+## Overall progress
+15 of 20 releases verified complete (v0.1–v0.15). Counted by releases, not by estimated effort.
+
+## Next milestone: v0.16 Visual workflow builder
 Acceptance criteria:
-1. Every module in the navigation is reachable: the remaining planned pages (RAG Strategy Studio, Prompt Library, Embeddings, Developer Portal, API Keys, Settings) exist with real data or an honest empty state, and none is a dead link.
-2. A command palette (keyboard and pointer) that searches pages, knowledge bases, documents, conversations and runs, and runs common actions; accessible (axe clean, focus trapped, screen-reader labels).
-3. Mobile navigation menu and a web Content-Security-Policy (nonce-based, no `unsafe-inline` scripts) verified by E2E.
-4. Developer Portal: OpenAPI reference generated from the gateway, copyable examples, and API key management (create with a shown-once secret, list by hint, revoke), keys hashed and scoped to the organization.
-5. Typed SDKs for TypeScript and Python generated from the OpenAPI document, with streaming helpers, published as packages in the repo and tested against the running stack in CI.
-6. Conversation management (rename, delete, export) and editing a provider without deleting it.
-7. Prompt Library: versioned prompt templates per organization with variables, used by chat and agents, stored under RLS.
-8. Tests: unit, gateway, E2E + axe for every new page on desktop and mobile; SDK integration tests in CI.
+1. A workflow editor (React Flow, already the planned library; a new dependency justified by the editor) with typed nodes: trigger (manual, schedule, webhook), retrieve, chat/answer, agent, multi-agent, SQL question, MCP tool, prompt template, condition, approval, transform (safe expressions only) and output.
+2. Typed connections validated in code before saving (port types, required inputs, no cycles except bounded loops); invalid graphs cannot be published.
+3. Versioning: drafts, published versions (immutable), diff between versions, roll back; stored under RLS (V16).
+4. Test runs from the editor with sample input, step-by-step results, per-node timing and token/cost usage, under the same shared budgets as v0.14.
+5. Execution in the background: runs continue after the browser disconnects, resume after a restart, stop on demand; side-effect nodes and agent tools still need a stored human approval.
+6. Triggers: manual and API (SDK method), schedules (cron, at most every 5 minutes, per-org limits) and signed webhooks (HMAC, replay window).
+7. Templates: at least 4 working templates (document Q&A, research report with agents, data question with SQL, triage with approval).
+8. Tests: unit (graph validation, expression sandbox, scheduler), DB integration (versions, runs, resume, approvals, isolation), live CI run of a template with a real model, E2E for the editor (keyboard-accessible node operations) with axe.

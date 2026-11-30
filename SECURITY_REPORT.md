@@ -1,6 +1,19 @@
 # Security Report
 
-_Version 0.14.0 · 2026-11-30_
+_Version 0.15.0 · 2026-11-30_
+
+## v0.15 review (workspace, API keys, prompts, SDKs)
+| Threat | Control | Evidence |
+|---|---|---|
+| Script injection in the web app | Nonce CSP per request, no `unsafe-inline`, `strict-dynamic`, `object-src 'none'`, `frame-ancestors 'none'` | E2E (header, fresh nonce, no violations) + Docker smoke |
+| Stolen database rows revealing keys | Only SHA-256 digests stored; keys shown once with `Cache-Control: no-store` | gateway integration (secret absent from table and list) |
+| A key used against another organization / cross-tenant lookup | Lookup runs under the organization named in the key with forced RLS; the org is part of the hashed key, so a changed org matches nothing; RLS isolates list and revoke | gateway integration as `ragz_app` (tampered, foreign org, other org cannot revoke) + `checks.sql` 29 |
+| Revoked or expired keys still accepted | Lookup filters revoked/expired; local cache cleared on revoke; other instances within 30 s; DB errors fail closed | gateway integration + SDK integration (401 after revoke) |
+| Prompt templates changing the platform's rules | Plain `{{name}}` substitution in one pass (values never re-expanded), rendered into the user message only | 14 unit + DB integration (system prompt unchanged) |
+| Provider edits pointing at internal hosts | The URL guard runs on every base-URL change; keys re-encrypted bound to org + provider name; never returned | DB integration (metadata IP refused, key absent from responses) |
+| Leaking secrets in exports or SDKs | Exports contain the user's own conversation only (RLS); SDK `repr`/errors never include the key; curl examples use `$RAGZ_API_KEY` | DB integration + unit |
+
+Remaining: key revocation takes up to 30 s to reach other gateway instances; keys have no scopes yet (v0.18); any authenticated caller can manage keys until roles exist (v0.18).
 
 ## v0.14 review (multi-agent orchestration)
 | Threat | Control | Evidence |
