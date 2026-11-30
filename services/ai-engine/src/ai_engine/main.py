@@ -220,12 +220,17 @@ def create_app(
                 )
                 app.state.mcp = McpContext(mcp_store, mcp_service)
                 connector_store = ConnectorStore(db)
+                # tests inject one client for every outbound call; otherwise connectors get their own
+                connector_client: httpx.AsyncClient = (
+                    http_client
+                    if http_client is not None
+                    else await stack.enter_async_context(httpx.AsyncClient(timeout=30))
+                )
                 sync_service = SyncService(
                     connector_store,
                     app.state.ingestion,
                     box,
-                    # tests inject one client for every outbound call; otherwise connectors get their own
-                    http_client or await stack.enter_async_context(httpx.AsyncClient(timeout=30)),
+                    connector_client,
                     resolver,
                     allow_private,
                     folder_roots=parse_roots(settings.connector_folder_roots),
