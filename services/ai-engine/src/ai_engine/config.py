@@ -39,6 +39,8 @@ class Settings(BaseSettings):
     storage_dir: str = "./data/storage"  # original uploads; a Docker volume in compose
     max_upload_mb: int = Field(default=50, ge=1, le=2048)
     ingestion_workers: int = Field(default=2, ge=0, le=32)  # 0 disables the background worker
+    workflow_workers: int = Field(default=1, ge=0, le=16)  # v0.16; 0 disables background workflow execution
+    workflow_stale_seconds: int = Field(default=300, ge=30, le=3600)
     ingestion_poll_seconds: float = Field(default=1.0, gt=0, le=60)
     ingestion_stale_seconds: int = Field(default=300, ge=30, le=86_400)
     ingestion_backoff_seconds: float = Field(default=30.0, ge=0, le=3600)

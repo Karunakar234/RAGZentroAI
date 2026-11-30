@@ -59,6 +59,8 @@ public class SecurityConfig {
             .authorizeHttpRequests(a -> a
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 .requestMatchers(HttpMethod.GET, PUBLIC_GET).permitAll()
+                // v0.16 signed workflow webhooks: authenticated by their HMAC signature in the ai-engine
+                .requestMatchers(HttpMethod.POST, "/api/v1/hooks/*/*").permitAll()
                 .anyRequest().authenticated());
         return http.build();
     }

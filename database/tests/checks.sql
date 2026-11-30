@@ -656,6 +656,48 @@ SET app.current_org = '00000000-0000-0000-0000-00000000000a';
 DELETE FROM prompts WHERE id = '00000000-0000-0000-0000-0000000000c1';
 DELETE FROM api_keys WHERE name = 'ci';
 
+-- 30. workflows: tenant isolation, immutable published versions, one draft, children in the same org,
+--     and the claim functions only hand out work (they cannot read other columns)
+SET app.current_org = '00000000-0000-0000-0000-00000000000a';
+INSERT INTO workflows (id, organization_id, name) VALUES ('00000000-0000-0000-0000-0000000000d1', '00000000-0000-0000-0000-00000000000a', 'WF');
+INSERT INTO workflow_versions (id, organization_id, workflow_id, version, state, graph, created_by, published_at)
+  VALUES ('00000000-0000-0000-0000-0000000000d2', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000d1', 1, 'published', '{}', 't', now());
+INSERT INTO workflow_versions (organization_id, workflow_id, version, state, graph, created_by)
+  VALUES ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000d1', 2, 'draft', '{}', 't');
+INSERT INTO workflow_runs (id, organization_id, workflow_id, version_id, trigger, budgets, created_by)
+  VALUES ('00000000-0000-0000-0000-0000000000d3', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000d1',
+          '00000000-0000-0000-0000-0000000000d2', 'manual', '{}', 't');
+DO $$
+BEGIN
+  BEGIN
+    UPDATE workflow_versions SET graph = '{"x": 1}' WHERE id = '00000000-0000-0000-0000-0000000000d2';
+    RAISE EXCEPTION 'a published version was changed';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO workflow_versions (organization_id, workflow_id, version, state, graph, created_by)
+      VALUES ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000d1', 3, 'draft', '{}', 't');
+    RAISE EXCEPTION 'two drafts accepted';
+  EXCEPTION WHEN unique_violation THEN NULL;
+  END;
+  IF (SELECT count(*) FROM claim_workflow_run(interval '1 minute')) <> 1 THEN RAISE EXCEPTION 'queued run not claimed'; END IF;
+END $$;
+SET app.current_org = '00000000-0000-0000-0000-00000000000b';
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM workflows) + (SELECT count(*) FROM workflow_runs) + (SELECT count(*) FROM workflow_versions) <> 0 THEN
+    RAISE EXCEPTION 'tenant B can see tenant A workflows';
+  END IF;
+  BEGIN
+    INSERT INTO workflow_runs (organization_id, workflow_id, version_id, trigger, budgets, created_by)
+      VALUES ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000000d1', '00000000-0000-0000-0000-0000000000d2', 'manual', '{}', 't');
+    RAISE EXCEPTION 'run of a foreign workflow accepted';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  END;
+END $$;
+SET app.current_org = '00000000-0000-0000-0000-00000000000a';
+DELETE FROM workflows WHERE id = '00000000-0000-0000-0000-0000000000d1';
+
 -- 18. conversations and messages are tenant-isolated, and cascade with their knowledge base
 SET app.current_org = '00000000-0000-0000-0000-00000000000a';
 INSERT INTO conversations (id, organization_id, knowledge_base_id, title, model)

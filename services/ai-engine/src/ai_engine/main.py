@@ -8,7 +8,7 @@ import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
@@ -65,6 +65,9 @@ from ai_engine.rag.service import RagService
 from ai_engine.rag.store import ConversationStore
 from ai_engine.retrieval.retriever import Retriever
 from ai_engine.retrieval.store import RetrievalStore
+from ai_engine.workflows.api import WorkflowContext, build_workflow_router, fire_schedule
+from ai_engine.workflows.engine import Deps, WorkflowEngine, WorkflowWorker
+from ai_engine.workflows.store import WorkflowStore
 
 log = logging.getLogger("ai_engine")
 
@@ -294,13 +297,45 @@ def create_app(
                     mcp=mcp_service,
                     memory=memory_service,
                 )
+                orchestrator = OrchestratorService(OrchestrationStore(db), agent_service)
                 app.state.agents = AgentContext(
                     service=agent_service,
                     store=agent_store,
                     ingestion=ingestion_store,
                     web_available=web is not None,
-                    orchestrator=OrchestratorService(OrchestrationStore(db), agent_service),
+                    orchestrator=orchestrator,
                 )
+                workflow_store = WorkflowStore(db)
+                engine = WorkflowEngine(
+                    Deps(
+                        workflow_store,
+                        ingestion_store,
+                        retriever,
+                        app.state.rag.service,
+                        agent_service,
+                        orchestrator,
+                        data_store,
+                        app.state.llm.service,
+                        mcp_service,
+                        app.state.prompts,
+                    )
+                )
+                wf = WorkflowContext(workflow_store, engine, None, box, ingestion_store)
+
+                async def fire(org: Any, trigger_id: Any) -> None:
+                    await fire_schedule(wf, org, trigger_id)
+
+                wf.worker = WorkflowWorker(
+                    engine,
+                    workflow_store,
+                    fire,
+                    settings.workflow_workers,
+                    stale_seconds=settings.workflow_stale_seconds,
+                )
+                app.state.workflows = wf
+                if settings.workflow_workers > 0:
+                    await wf.worker.start()
+                    stack.push_async_callback(wf.worker.stop)
                 if settings.ingestion_workers > 0:
                     await worker.start()
                     stack.push_async_callback(worker.stop)
@@ -379,6 +414,7 @@ def create_app(
     app.include_router(build_agent_router(require_internal_token))
     app.include_router(build_orchestration_router(require_internal_token))
     app.include_router(build_prompt_router(require_internal_token))
+    app.include_router(build_workflow_router(require_internal_token))
     app.include_router(build_graph_router(require_internal_token))
     app.include_router(build_data_router(require_internal_token))
     app.include_router(build_mcp_admin_router(require_internal_token))
