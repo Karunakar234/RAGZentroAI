@@ -150,6 +150,16 @@ app ─▶ gateway POST /api/v1/mcp (API key → org, Origin check, MCP headers 
 ```
 See ADR-028.
 
+## Memory (v0.13)
+```
+chat turn ─▶ answer (with recalled <memory> blocks, rule 10) ─▶ user message mentions "I/my/we"?
+   ─▶ model sees ONLY that message ─▶ validate (about the user, grounded, ≤200 chars, no secrets)
+   ─▶ de-dup / replace older similar fact (history kept) ─▶ memories (RLS + per-user filter)
+agent run finished ─▶ episode (question, status, cited titles)     every 6 user messages ─▶ summary
+recall: embedding similarity (same model) or word overlap + small priors ─▶ ≤ 5 memories, ≤ 1,500 chars
+```
+See ADR-029.
+
 ## Data model (V1)
 `organizations` → `users`, `knowledge_bases` → `documents` → `document_chunks` (embedding `vector(768)`, generated `tsvector`, `parent_chunk_id` for parent-child retrieval) and `audit_events`. Every tenant-owned table has `organization_id` and a **forced RLS policy** keyed on the session setting `app.current_org`. When the setting is missing, queries return zero rows (fail closed).
 

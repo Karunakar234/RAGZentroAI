@@ -231,3 +231,10 @@ Next.js 16.4.6 · React 19.3 · Tailwind 4.3 · TanStack Query 5.108 · Spring B
 - **Our MCP server sits behind the gateway**, which authenticates the caller, checks `Origin` and forwards only MCP headers; it holds no sessions.
 
 **Consequences.** Only MCP tools are supported (no resources, prompts, sampling or elicitation yet). A stdio server starts per call (~1 s in CI). Google Drive and other OAuth sources wait for OAuth client support. Tool schemas are checked with a bounded subset of JSON Schema; servers must still validate their own input.
+
+## ADR-029: Memory written only from the user's own words, validated in code, recalled as labelled data (accepted, v0.13)
+**Context.** Long-term memory makes answers personal but is an injection and privacy risk: anything written to memory reappears in later prompts, and people must be able to see and erase it.
+
+**Decision.** The extraction model sees only the user's latest message (and only when it speaks in the first person); code keeps facts that are about the user, grounded in the message, short, categorized and free of secret-looking content. Facts are versioned (a newer similar fact or the same single-valued slot replaces the older one, kept as history). Recall adds a few memories as neutralized `<memory>` blocks under a rule that they are data about the user, never sources or instructions. Memory is scoped per organization (RLS) and per user (the gateway principal); users can export, edit, pause and hard-delete. No new dependency; memories live in PostgreSQL next to the rest of the tenant data.
+
+**Consequences.** Users are API-key principals until OIDC (v0.18). Conflict detection is a heuristic; a model-based check is tracked for v0.17. Messages without first-person words never cost an extraction call.

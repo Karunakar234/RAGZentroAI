@@ -16,8 +16,8 @@ A release is marked done only when its acceptance criteria are verified (see IMP
 | **v0.10** | Multimodal RAG | Images/tables/OCR, vision models | **✅ Complete (verified 2026-11-29)** |
 | **v0.11** | SQL & structured data agents | Read-only SQL agent with allow-listed schemas | **✅ Complete (verified 2026-11-29)** |
 | **v0.12** | Connectors & MCP | MCP client/server, web/GitHub/Drive connectors | **✅ Complete (verified 2026-11-29)** |
-| v0.13 | AI memory engine | Short/long-term, episodic, semantic memory with user controls | **Next** |
-| v0.14 | Multi-agent orchestration | Supervisor/planner/verifier agents, human approvals, checkpoints | Planned |
+| **v0.13** | AI memory engine | Short/long-term, episodic, semantic memory with user controls | **✅ Complete (verified 2026-11-30)** |
+| v0.14 | Multi-agent orchestration | Supervisor/planner/verifier agents, human approvals, checkpoints | **Next** |
 | v0.15 | Complete frontend workspace | All modules navigable, command palette, developer portal, SDKs | Planned |
 | v0.16 | Visual workflow builder | React Flow editor with typed nodes, versioning, test runs | Planned |
 | v0.17 | Evaluation & optimization studio | Datasets, Recall@K/MRR/NDCG/faithfulness, A/B configs, approval-gated rollout | Planned |

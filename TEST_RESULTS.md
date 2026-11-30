@@ -1,22 +1,28 @@
 # Test Results
 
-_Updated: 2026-11-29 (v0.12.0) · Local: Linux sandbox, Python 3.13.18, Node 22.23.5, PostgreSQL 16.15 + pgvector 0.6.0, Tesseract 5.3.4, Poppler 24.02, Google Chrome · CI: GitHub Actions ubuntu-latest, Temurin 21, pgvector/pgvector:pg16 (pgvector 0.8.7), neo4j:5-community, Tesseract + Poppler from apt, Ollama (latest) with `qwen3:0.6b` + `all-minilm` + `moondream`; MCP Python SDK `mcp==2.3.0` (test-only)._
+_Updated: 2026-11-30 (v0.13.0) · Local: Linux sandbox, Python 3.13.18, Node 22.23.5, PostgreSQL 16.15 + pgvector 0.6.0 · CI: GitHub Actions ubuntu-latest, Temurin 21, pgvector/pgvector:pg16, neo4j:5-community, Tesseract + Poppler, Ollama with `qwen3:0.6b` + `all-minilm` + `moondream`; MCP SDK `mcp==2.3.0` (test-only)._
 
-CI run [46346342246](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46346342246) on `feat/v0.12-connectors-mcp` (commit `fcc88e7`): **7/7 jobs green**, no flaky retries. The first push ([46325179887](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46325179887)) failed the ai-engine job on a mypy error (`AsyncClient | None` passed to the sync service), fixed in the next commit. Run [46345483492](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46345483492) was fully green and gave the first live MCP measurement.
-
-Counts are from the green run. Only results that actually ran are counted.
+CI run [46354122131](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46354122131) on `feat/v0.13-memory` (commit `d20232f`): **7/7 jobs green**. The previous run, [46353359021](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46353359021), was also green but its live memory test stored two facts that were not about the user; the validation was tightened and re-measured.
 
 | Suite | Where | Discovered | Executed | Passed | Failed | Skipped | Blocked | Coverage |
 |---|---|---|---|---|---|---|---|---|
-| database behavioural checks (as `ragz_app`) | local + CI | 27 | 27 | 27 | 0 | 0 | 0 | n/a |
-| ai-engine (pytest; unit + fake servers + real Postgres as `ragz_app` + real MCP SDK servers/clients + real Neo4j + real Tesseract/Poppler) | local + CI | 463 | 450 | 450 | 0 | 13 (live-model tests, run in the LLM job) | 0 | **92%** lines+branches |
-| ai-engine **live** (real Ollama + real PostgreSQL; incl. graph, multimodal, text-to-SQL and MCP agent runs) | CI | 14 | 14 | 14 | 0 | 0 | 0 | n/a |
-| api-gateway (JUnit 5, incl. Flyway V1–V12 on real Postgres) | CI | 62 | 62 | 62 | 0 | 0 | 0 | JaCoCo artifact (% not read) |
-| web unit (Vitest) | local + CI | 71 | 71 | 71 | 0 | 0 | 0 | not re-measured this iteration |
-| web E2E + axe (Playwright, desktop + mobile) | local + CI | 100 | 97 | 97 | 0 | 3 (intentional, desktop-only) | 0 | n/a |
+| database behavioural checks (as `ragz_app`) | local + CI | 28 | 28 | 28 | 0 | 0 | 0 | n/a |
+| ai-engine (pytest) | local + CI | 483 | 469 | 469 | 0 | 14 (live-model tests, run in the LLM job) | 0 | **92%** lines+branches |
+| ai-engine **live** (real Ollama + PostgreSQL; graph, multimodal, text-to-SQL, MCP and memory) | CI | 15 | 15 | 15 | 0 | 0 | 0 | n/a |
+| api-gateway (JUnit 5, Flyway V1–V13) | CI | 65 | 65 | 65 | 0 | 0 | 0 | JaCoCo artifact (% not read) |
+| web unit (Vitest) | local + CI | 73 | 73 | 73 | 0 | 0 | 0 | not re-measured |
+| web E2E + axe (Playwright, desktop + mobile) | local + CI | 104 | 101 | 101 | 0 | 3 (intentional, desktop-only) | 0 | n/a |
 | tutorials | local + CI | 21 | 21 | 21 | 0 | 0 | 0 | n/a |
-| full-stack smoke (Docker Compose, real containers, real Ollama embeddings) | CI | 21 assertions | 21 | 21 | 0 | 0 | 0 | n/a |
-| **Total** | | **779** | **763** | **763** | **0** | **16** | **0** | |
+| full-stack smoke (Docker Compose) | CI | 21 assertions | 21 | 21 | 0 | 0 | 0 | n/a |
+| **Total** | | **810** | **793** | **793** | **0** | **17** | **0** | |
+
+## What the v0.13 memory tests prove
+- **Unit (13):** grounded facts kept with fixed categories and de-duplicated; 9 candidates rejected (invented, too short, card, password, key, email, SSN, two facts about the world); bad model replies; at most 3 facts; first-person gate, secret patterns, normalization, similarity, vector parsing; memories enter the prompt as labelled, inert `<memory>` blocks with rule 10.
+- **Integration (6), real PostgreSQL + scripted model:** extraction sees only the user's message (a document line planting a memory is never sent), recall in a later conversation, nothing for another user or with `memory: off`; replacement with history and no duplicates; pause (no extraction call), edit, secret edit refused, other user 404, export, hard delete with history, delete all; organizations isolated and retention expiry; conversation summaries from user messages; agent episodes without answer text.
+- **Live (CI):** table in IMPLEMENTATION_STATUS.
+- **Gateway (3 new + 1 changed):** memory routes always use the principal (a client `X-Actor` is ignored), chat and agent start carry the principal, input validation.
+- **Web:** 2 unit tests and 2 E2E tests × 2 projects (Memory page: edit, pause, export link, delete all + axe; chat memory indicator).
+- **Database check 27:** isolation, de-dup of active facts, a version chain only within one user, kinds.
 
 ## What the v0.12 connector and MCP tests prove
 - **Unit (29):** modern era used statelessly with `_meta` on every request; handshake fallback with `notifications/initialized`; servers offering no version we speak refused (both eras); hostile tool lists filtered (bad names, non-object schemas, oversized schemas, duplicates, pagination); content reduced to text with images and links named; the spec's 5 header-encoding examples; HTTP headers (`MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name`, bearer token), SSE with notifications before the response, 2 MB cap; URL guard (metadata, private) and refused redirects; JSON Schema subset (10 cases) and hostile schemas (500-level nesting, a ReDoS pattern not evaluated, injected parameter names dropped); operator allow-list parsing; unique agent tool names; schema check and approval text on MCP tools; HTML links (base, fragments, `javascript:`, `nofollow`, meta robots); connector config validation; folder escapes via `..` and symlinks.

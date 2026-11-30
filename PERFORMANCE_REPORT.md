@@ -1,6 +1,13 @@
 # Performance Report
 
-_Version 0.12.0 · 2026-11-29 · Sandbox: Linux x86_64, 16 vCPU, 7 GB RAM. Loopback, single client, sequential requests; no load testing yet._
+_Version 0.13.0 · 2026-11-30 · Sandbox: Linux x86_64, 16 vCPU, 7 GB RAM. Loopback, single client, sequential requests; no load testing yet._
+
+## v0.13 measurements (memory)
+| Measurement | Result |
+|---|---|
+| Chat turn including memory extraction (`qwen3:0.6b`, CI CPU runner, p50 of 3) | 1266 ms (run 46353359021), 2471 ms (run 46354122131) |
+| Extra model calls | none for messages without first-person words; one per turn otherwise; one summary call per 6 user messages |
+| Recall | one embedding call plus scoring of at most 500 active memories in Python |
 
 ## v0.12 measurements (connectors and MCP)
 | Measurement | Result |

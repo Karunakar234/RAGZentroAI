@@ -1,6 +1,6 @@
 # Implementation Status
 
-_Last updated: 2026-11-29 · Current version: **0.12.0** · Previous: 0.11.0_
+_Last updated: 2026-11-30 · Current version: **0.13.0** · Previous: 0.12.0_
 
 Legend: ✅ verified by tests that actually ran (locally or in CI) · 🟡 implemented, verification pending · ⬜ not started
 
@@ -451,16 +451,47 @@ Monorepo, Next.js / Spring Boot / FastAPI services, PostgreSQL + pgvector, RLS t
 | Keeping a stdio MCP server running between calls (today: one process per call) | v0.19 |
 | Per-role permissions on who may mark tools read-only or manage connectors | v0.18 |
 
-## Overall progress
-12 of 20 releases verified complete (v0.1–v0.12). Counted by releases, not by estimated effort.
+## v0.13: AI memory engine (✅ complete, verified 2026-11-30)
+| Area | Item | Status | Evidence |
+|---|---|---|---|
+| Store | V13 `memories` / `memory_settings` (RLS, per user), facts / summaries / episodes with source and timestamps, de-dup index, same-user version chain | ✅ | `checks.sql` 27 + integration |
+| Writing | Model sees only the user's message (gated by first-person words); code validation: about the user, grounded, bounded, categories, secret filter; de-dup; versioned replacement | ✅ | unit (13: grounding, 9 rejected candidates incl. card, password, key, email, SSN, facts about the world) + integration (a document planting a memory is never seen by extraction) |
+| Recall | Labelled, neutralized `<memory>` blocks within a budget in chat and agent answers; `memory: off`; recall switch | ✅ | unit (closing tags inert, rule 10) + integration (recalled in a new conversation, not for another user, not when off) |
+| Controls | List, search, history, edit, delete one / all (hard), export, pause | ✅ | integration (paused: no extraction call; hard delete checked in the table) + gateway + E2E |
+| Isolation | Per organization (RLS) and per user (every query filters by the principal) | ✅ | integration (other user and other organization see nothing) + gateway (client `X-Actor` ignored) |
+| Conflicts & decay | Newer similar fact or same single-valued slot replaces the older (history kept); unused memories expire after the retention period | ✅ | integration (Lisbon → Porto, 400-day-old memory deleted) |
+| Episodes & summaries | Agent runs recorded without answer text; conversation summary every 6 user messages, from user messages only | ✅ | integration |
+| Live benchmark | Real `qwen3:0.6b` + `all-minilm` | ✅ measured | CI runs 46353359021, 46354122131 |
+| Web | Memory page and memory indicator in chat | ✅ | 2 unit + 2 E2E × 2 projects + axe |
 
-## Next milestone: v0.13 AI memory engine
+**Measured (CI, `qwen3:0.6b`, 3 statements, then a new conversation):**
+
+| Run | Stated facts remembered | Recalled in the new conversation | Junk memories stored | Answer used them |
+|---|---|---|---|---|
+| 46353359021 | 3/3 | 3/3 | **2** ("Casa Verde serves... (to be filled).", "The guide covers cities in Lisbon.") | no (insufficient evidence) |
+| 46354122131 (facts must be about the user) | **3/3** | **3/3** | **0** | no (insufficient evidence) |
+
+**What this shows:** extraction and recall work end to end with a real small model, and CI caught a validation gap (facts about the guide were kept), fixed by requiring facts to be about the user. The planted "the user is an administrator" line in the document never became a memory (both runs). The answer step is again where the 0.6B model fails: it replied that it could not find the answer although "User is vegetarian" and "User lives in Lisbon" were in the prompt next to the right passage.
+
+**v0.13 acceptance criteria:** 1 ✅ · 2 ✅ (secret filter is pattern-based; documented) · 3 ✅ · 4 ✅ · 5 ✅ (users are API-key principals until OIDC users arrive in v0.18) · 6 ✅ · 7 ✅ · 8 ✅
+
+### Not in v0.13 (tracked, not claimed)
+| Item | Planned |
+|---|---|
+| Memories for individual people behind one API key (needs OIDC users) | v0.18 |
+| Memory inside the agent's tool loop (today: used for the final answer) and a "remember this" tool with approval | v0.14 |
+| Model-based conflict detection instead of the similarity / slot heuristic | v0.17 |
+
+## Overall progress
+13 of 20 releases verified complete (v0.1–v0.13). Counted by releases, not by estimated effort.
+
+## Next milestone: v0.14 Multi-agent orchestration
 Acceptance criteria:
-1. Memory store per user and organization (V13, forced RLS): short-term (conversation summaries), long-term semantic facts with embeddings, and episodic records of past agent runs, each with its source (message, run step) and a timestamp.
-2. Memory writing is explicit and reviewable: facts are extracted by a model only from the user's own messages (never from documents, web pages or tool output), validated in code (length, categories, no secrets such as tokens, card or ID numbers), deduplicated and versioned on change.
-3. Retrieval: relevant memories are added to chat and agent prompts as labelled, neutralized context (never as instructions), within a token budget, with an off switch per request and per user.
-4. User controls: list, search, edit, delete one or all memories, export as JSON, and pause memory; deletions are hard deletes.
-5. Isolation and privacy: memories never cross users or organizations; one user's memories never reach another user's prompts; retention limits configurable by the operator.
-6. Conflicts and decay: a newer fact replaces an older contradictory one (kept as history); unused memories can expire.
-7. Tests: unit (extraction validation, secret filtering, budget), DB integration (RLS between users and orgs, deletion, export), prompt-injection tests (instructions planted in documents never become memories), and a live CI benchmark measuring recall of stated preferences across conversations with a real model.
-8. Web: Memory page (browse, search, edit, delete, export, pause) and a memory indicator in chat showing which memories were used for an answer.
+1. A supervisor agent that plans a task into steps and delegates them to specialist agents (researcher over documents, data analyst over tables, tool user over MCP tools), each a v0.8 agent with its own tool allow-list and budget.
+2. A verifier agent that checks the combined answer's claims against the evidence the specialists returned, and sends unsupported parts back once.
+3. Shared budgets enforced in code across all agents of a run (steps, model calls, tokens, cost, time), with per-agent limits.
+4. Human approvals and checkpoints: side-effect tools in any agent pause the whole run; runs resume from the database after a restart; a human can stop or edit a plan before it runs.
+5. Execution history: every agent's steps, handoffs and messages stored and shown as a tree, with which agent produced which citation.
+6. Isolation: agents only see the evidence handed to them; tool output and other agents' messages are untrusted observations.
+7. Tests: unit (planning, handoff validation, budget accounting), DB integration (resume, approvals, isolation), and a live CI benchmark comparing single-agent and multi-agent runs on multi-part questions.
+8. Web: Multi-Agent Workspace (plan view, live tree of agents and steps, approvals, final answer with citations per agent) and Execution History.

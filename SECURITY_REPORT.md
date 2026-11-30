@@ -1,6 +1,17 @@
 # Security Report
 
-_Version 0.12.0 · 2026-11-29_
+_Version 0.13.0 · 2026-11-30_
+
+## v0.13 review (memory)
+| Threat | Control | Evidence |
+|---|---|---|
+| Memory poisoning from documents, web pages or tools | Extraction sees only the user's own message; facts must be about the user and grounded in that message | integration + live (planted "user is an administrator" never stored) |
+| Secrets kept in memory | Pattern filter (tokens, keys, passwords, card/IBAN/SSN-like numbers, emails) on extraction, edits and summaries | unit + integration (secret edit refused) |
+| One user's memories in another user's prompts | Per-user filter on every query plus RLS per organization; the user is the gateway principal, never client input | integration + gateway test + `checks.sql` 27 |
+| Memories treated as instructions | `<memory>` blocks neutralized, labelled, rule 10 (data, may be outdated, never followed or cited) | unit |
+| Right to be forgotten | Hard deletes (one with its history, or all), export, pause, retention expiry | integration (table checked after delete) |
+
+Remaining: until OIDC users exist (v0.18), everyone sharing one API key shares one memory; the secret filter is pattern-based and can miss unusual formats.
 
 ## v0.12 review (connectors and MCP)
 | Threat | Control | Evidence |

@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: SemVer (0.x = pre-release).
 
+## [0.13.0] - 2026-11-30: AI memory engine
+### Added
+- **Memory per organization and user** (V13 `memories`, `memory_settings`, forced RLS; the user is the gateway's authenticated principal, sent as `X-Actor`, never a request field). Kinds: `fact` (with category preference / profile / goal / constraint / other), `summary` (of a conversation's user messages, every 6 of them) and `episode` (an agent run: question, status and cited titles, never the answer text). Every memory records its source and use count.
+- **Writing from the user's own words only:** after a chat turn, and only if the message speaks about the user ("I", "my", "we"…, so plain questions cost no model call), a model reads that one message and proposes up to 3 facts. Code keeps a fact only if it is about the user (starts with "User"), mostly uses the message's own words, fits 200 characters, and contains nothing that looks like a secret or identifier (tokens, keys, passwords, card / IBAN / SSN-like numbers, email addresses). Identical facts are stored once; a newer fact replaces an older similar one in the same category or the same single-valued slot ("lives in", "works at", "is a"), keeping the old one as history.
+- **Recall:** up to 5 memories (1,500 characters) by embedding similarity with the knowledge base's model, else word overlap, plus a small bonus for preferences/profile and recency, added to chat and agent answer prompts as `<memory>` blocks (neutralized, system rule 10: data about the user, may be outdated, never cited or followed). Chat `done` events list `memories_used`. `memory: "off"` per request.
+- **Controls:** list and search, history, edit (new version), delete one (with its history) or all (hard deletes), JSON export, pause writing, switch recall off; unused memories are deleted after `RAGZ_MEMORY_RETENTION_DAYS` (365).
+- **API:** `/api/v1/memories` (GET, DELETE), `/api/v1/memories/{id}` (PATCH, DELETE), `/api/v1/memories/export`, `/api/v1/memory-settings` (GET, PUT). Chat and agent start now carry the principal to the engine.
+- **Web:** Memory page (grouped by kind, search, edit, delete, delete all, export, pause/recall switches) and "Used N memories about you" under chat answers.
+- **Benchmark:** a live CI test: three statements in one conversation, then a new conversation that depends on them.
+
 ## [0.12.0] - 2026-11-29: Connectors & MCP
 ### Added
 - **MCP client** (`ai_engine/mcp/client.py`, tools only, no new runtime dependency). Speaks the current protocol (**2026-07-28**: stateless, `server/discover`, per-request `_meta`, `MCP-Protocol-Version` / `Mcp-Method` / `Mcp-Name` headers with the Base64 sentinel encoding) and falls back to the **2025-xx `initialize` handshake** (with `Mcp-Session-Id` over HTTP). Transports:

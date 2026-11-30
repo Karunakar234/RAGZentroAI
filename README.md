@@ -6,7 +6,7 @@ RAGZentro AI is an open-source, local-first platform for retrieval-augmented gen
 
 [![CI](https://github.com/Karunakar234/RAGZentroAI/actions/workflows/ci.yml/badge.svg)](https://github.com/Karunakar234/RAGZentroAI/actions/workflows/ci.yml)
 
-> **Status: v0.12.0 — Connectors & MCP (verified).** Ask questions about your documents and tables in the AI Chat, give tasks to the research agent, or explore the knowledge graph:
+> **Status: v0.13.0 — AI memory engine (verified).** Ask questions about your documents and tables in the AI Chat, give tasks to the research agent, or explore the knowledge graph:
 > - Keep a knowledge base in sync with web pages, a GitHub repository or a shared folder; connect MCP servers so the agent can use their tools (each tool asks for your approval until you mark it read-only); other apps can use RAGZentro as an MCP server.
 > - Spreadsheets (CSV, XLSX) and read-only PostgreSQL snapshots become tables that chat and agents query with SQL, in a sandbox that only sees the tables and columns you allow; answers cite the query result with its SQL.
 > - Scanned PDFs and images (PNG, JPEG, and pictures inside PDF and DOCX files) are read by OCR; tables become structured rows; a vision model can describe images (labelled as generated, never presented as document text).
@@ -14,7 +14,9 @@ RAGZentro AI is an open-source, local-first platform for retrieval-augmented gen
 > - The research agent searches and reads your documents step by step within hard budgets, with every step saved.
 > - Answers cite their passages (and show the image or scan behind them), say so when the documents don't cover a question, and each cited statement is checked against its sources.
 >
-> The AI memory engine arrives in v0.13. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) and [ROADMAP.md](ROADMAP.md).
+> - The assistant remembers what you tell it about yourself (never what documents say), shows which memories it used, and lets you edit, export, pause or delete them.
+>
+> Multi-agent orchestration arrives in v0.14. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) and [ROADMAP.md](ROADMAP.md).
 
 ## Architecture at a glance
 ```
