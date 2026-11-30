@@ -1,6 +1,25 @@
 # Security Report
 
-_Version 0.11.0 · 2026-11-29_
+_Version 0.12.0 · 2026-11-29_
+
+## v0.12 review (connectors and MCP)
+| Threat | Control | Evidence |
+|---|---|---|
+| A tool with side effects run by the model | Every MCP tool needs a stored human approval until an administrator marks it read-only; the server's `readOnlyHint` is never trusted; a changed input schema resets the mark | integration (send tool waits; runs once on approval; denied → never called) + live (the 0.6B model picked the send tool; the run paused) |
+| Remote command execution through "add a local server" | stdio servers only from the operator's `RAGZ_MCP_STDIO_SERVERS`; tenants choose a key; launched without a shell under memory/CPU/file limits with a minimal environment | unit (allow-list parsing) + integration (unknown key refused) |
+| SSRF through MCP URLs, crawled links and redirects | Provider URL guard before every MCP request and every crawl hop; MCP redirects refused; crawl redirects only within allowed domains (≤ 3); GitHub API base URL is operator configuration | unit + integration (metadata URL, `file:` URL, redirect to 169.254.169.254 refused) |
+| Prompt injection through tool output, tool descriptions or synced pages | Tool output and descriptions neutralized before any prompt; tool results labelled (`kind="tool result"`, rule 9); synced items are ordinary untrusted documents | unit + integration (closing `</observation>` tag inert; only real wrappers close) |
+| Malformed or oversized tool arguments | Checked against the tool's JSON Schema (bounded subset) before sending; invalid calls become observations | integration (wrong type and missing field never reach the server) |
+| Hostile MCP servers | Responses capped (2 MB), tool lists filtered and bounded, server requests refused, stderr discarded, per-call timeout | unit |
+| Credential leaks | MCP tokens and GitHub tokens AES-256-GCM encrypted (purpose-bound associated data), only hints returned, sent only to their own server/API | integration (never in responses; sent only to the fake API) + E2E |
+| DNS rebinding against our MCP endpoint | Gateway refuses foreign `Origin`; engine refuses any `Origin`; no sessions; GET/DELETE 405 | gateway test + integration |
+| Header smuggling to the engine | Gateway forwards only `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name`, `Mcp-Param-*` (bounded) besides its own headers; the engine checks them against the body (`-32020`) | gateway test + integration |
+| Reading outside a shared folder | Operator roots only; realpath containment; symlinks never followed; hidden files skipped | unit + integration |
+| Cross-tenant access | V12 tables with forced RLS and same-organization triggers; `documents.connector_id` must belong to the same organization and knowledge base | `checks.sql` 26 + integration |
+
+New test-only dependency: `mcp==2.3.0` (official SDK) in the dev group, to prove interoperability; it is not installed in the runtime image.
+
+Remaining (tracked): MCP OAuth authorization and per-role permissions for marking tools read-only (v0.15/v0.18); an operator who lists a broad folder root shares it with every organization.
 
 ## v0.11 review (SQL and structured data)
 | Threat | Control | Evidence |

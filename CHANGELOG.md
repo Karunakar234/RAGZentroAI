@@ -2,6 +2,26 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: SemVer (0.x = pre-release).
 
+## [0.12.0] - 2026-11-29: Connectors & MCP
+### Added
+- **MCP client** (`ai_engine/mcp/client.py`, tools only, no new runtime dependency). Speaks the current protocol (**2026-07-28**: stateless, `server/discover`, per-request `_meta`, `MCP-Protocol-Version` / `Mcp-Method` / `Mcp-Name` headers with the Base64 sentinel encoding) and falls back to the **2025-xx `initialize` handshake** (with `Mcp-Session-Id` over HTTP). Transports:
+  - **Streamable HTTP** (JSON or SSE responses): the URL is checked by the provider URL guard before every request; redirects are refused; responses are capped at 2 MB; an optional bearer token is stored AES-256-GCM encrypted (bound to organization, server and purpose) and never returned.
+  - **stdio**: only servers the **operator** lists in `RAGZ_MCP_STDIO_SERVERS` (tenants pick a key, never a command); started through the sandbox launcher (memory/CPU/file limits, minimal environment, no shell); stderr is discarded; server-initiated requests are refused.
+  - Tool lists are filtered (safe names, object input schemas, bounded descriptions and schemas, at most 200 tools).
+- **MCP servers and tools per organization** (V12 `mcp_servers`, `mcp_tools`, forced RLS). Every tool **needs a human approval in the agent until an administrator marks it read-only**; the server's own `readOnlyHint` is shown but never trusted; a tool whose input schema changes goes back to needing approval. Tools can be switched off per tool or per server.
+- **MCP tools in the agent** (`mcp_<server>_<tool>`, up to 40 per run, `mcp` option): arguments are checked against the tool's JSON Schema (a bounded subset; `pattern` is left to the server) before anything is sent; descriptions and output are neutralized; results are evidence cited as **T1…** (`kind="tool result"`, system rule 9). Built-in tools win name clashes.
+- **RAGZentro as an MCP server** (`POST /api/v1/mcp`, Streamable HTTP, both protocol eras, no sessions; `GET`/`DELETE` → 405): `list_knowledge_bases`, `search_knowledge_base`, `ask_knowledge_base` (cited answers; the conversation is stored like a chat). Authenticated by the gateway's API key; the gateway refuses foreign `Origin` headers (DNS-rebinding protection) and passes only the MCP protocol headers on. Header/body mismatches return `-32020`, unsupported versions `-32022` with the supported list.
+- **Connectors** (V12 `connectors`, `connector_items`, `connector_syncs`, forced RLS; one running sync per connector): synced pages and files become **versioned documents** through the normal upload path (type detected by content, generated storage keys), unchanged items are skipped, removed items are deleted only after a complete listing, and citations link to the original (`source_uri`).
+  - **Web pages:** breadth-first crawl of allowed domains (default: the start hosts), optional path prefix, page/depth limits, robots.txt and `nofollow`, a polite delay, the URL guard on every request and redirect hop (at most 3), HTML/PDF/Markdown/text only.
+  - **GitHub:** one branch of a repository through the REST API (base URL from operator configuration), optional read-only token stored encrypted, unchanged files recognised by blob SHA and not downloaded.
+  - **Shared folders:** only roots the operator lists (`RAGZ_CONNECTOR_FOLDER_ROOTS`); paths resolved inside the root, symbolic links never followed, hidden files skipped.
+- **API:** `/api/v1/mcp-servers` (+ `/{id}`, `/{id}/refresh`), `/api/v1/mcp-tools/{id}`, `/api/v1/mcp`, `/api/v1/connector-options`, `/api/v1/knowledge-bases/{id}/connectors`, `/api/v1/connectors/{id}` (+ `/items`, `/sync`).
+- **Web:** MCP Tools page (connect remote or operator-configured local servers, per-tool on/off and read-only with a confirmation, the agent-side tool name and parameters); Connectors page (web/GitHub/folder forms, sync now, last sync counts, items with reasons); MCP approvals and tool citations in Agent Runs; "Original source" links in chat citations.
+- **Tests:** interoperability with the official MCP Python SDK (`mcp==2.3.0`, **dev dependency only**) in both directions and both eras; a live agent run in CI that uses an MCP tool with `qwen3:0.6b`.
+### Changed
+- The agent prompt names connected tools ("external tools start with mcp_") and allows answering from tool results.
+- Citation markers accept `T1` (tool results) in the engine and the web; retrieval hits carry the document's `source_uri`.
+
 ## [0.11.0] - 2026-11-29: SQL & structured data agents
 ### Added
 - **Structured data sources** per knowledge base (V11: `data_sources`, `data_tables`, `data_rows`, forced RLS, same-organization triggers).

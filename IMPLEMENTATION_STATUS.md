@@ -1,6 +1,6 @@
 # Implementation Status
 
-_Last updated: 2026-11-29 · Current version: **0.11.0** · Previous: 0.10.0_
+_Last updated: 2026-11-29 · Current version: **0.12.0** · Previous: 0.11.0_
 
 Legend: ✅ verified by tests that actually ran (locally or in CI) · 🟡 implemented, verification pending · ⬜ not started
 
@@ -400,21 +400,67 @@ Monorepo, Next.js / Spring Boot / FastAPI services, PostgreSQL + pgvector, RLS t
 | Item | Planned |
 |---|---|
 | Live queries against external databases (today: snapshots, re-synced on demand) and scheduled re-sync | v0.16 |
-| MySQL, SQL Server, SQLite file and warehouse sources | v0.12 (connectors) |
+| MySQL, SQL Server, SQLite file and warehouse sources | v0.16 |
 | Dates and booleans as their own column types (today: text) | v0.15 |
 | Role-based access to data sources (any member of the organization can manage them today) | v0.18 |
 | A larger text-to-SQL evaluation with bigger models | v0.17 |
 
-## Overall progress
-11 of 20 releases verified complete (v0.1–v0.11). Counted by releases, not by estimated effort.
+## v0.12: Connectors & MCP (✅ complete, verified 2026-11-29)
+| Area | Item | Status | Evidence |
+|---|---|---|---|
+| MCP client | Tools over Streamable HTTP and stdio; 2026-07-28 (stateless, `server/discover`, headers) with fallback to the `initialize` handshake; tool lists filtered; size caps | ✅ | unit (both eras, version refusal, hostile tool lists, content reduction, header encoding, SSE, size cap, redirect refused, URL guard) + **interop with the official SDK server: stdio × 2 eras, HTTP stateful/stateless × 2 eras** |
+| Server registry | V12 `mcp_servers` / `mcp_tools` (RLS); remote URL guarded; local servers only from the operator allow-list; encrypted token, hint only; refresh keeps choices unless the schema changed | ✅ | unit + integration (unknown command, metadata URL, unreachable server recorded, token never returned) + `checks.sql` 26 |
+| Agent + approvals | MCP tools need an approval unless marked read-only; JSON Schema checked before calls; output neutralized, cited as `T1` | ✅ | integration with the real SDK server over stdio: read-only tool runs and is cited; side-effect tool waits and runs once approved (outbox written); denied and invalid calls never reach the server; hostile output inert; disabled tools/servers absent |
+| Connector framework | Sync job (one running per connector, stale runs expire), versioned documents via the upload path, unchanged items skipped, deletions after a complete listing, items with reasons, source links in citations | ✅ | integration (3 connector kinds; re-sync counts; a failed listing deletes nothing; 409 for a second sync) + `checks.sql` 26 |
+| Web connector | Allowed domains, path prefix, robots.txt, nofollow, delay, URL guard per hop, ≤ 3 redirects, document types only | ✅ | unit (links, configs) + integration (robots-disallowed page never requested, off-site and image links not kept, redirect out of scope refused) |
+| GitHub connector | REST API from operator config, optional encrypted token, blob-SHA skipping, validated repo/branch/paths | ✅ | integration with a fake GitHub API (token sent only there, 2 blobs then 0 downloads on re-sync, update + delete, private repo 404 deletes nothing) |
+| Folder connector | Operator roots only; realpath inside the root; symlinks and hidden files skipped | ✅ | unit (escapes via `..`, symlinked file and directory) + integration |
+| MCP server | `list_knowledge_bases`, `search_knowledge_base`, `ask_knowledge_base`; both eras; header checks; Origin check in the gateway | ✅ | integration (raw JSON-RPC both eras, `-32020`, `-32022`, 405, other tenant sees nothing) + **the official SDK client (auto and legacy modes) against our server over real HTTP** + gateway tests |
+| Limits & isolation | Per-call timeout (30 s), output caps, stdio without a shell under rlimits, remote URLs guarded, tenant isolation on every route | ✅ | unit + integration |
+| Live agent | Real `qwen3:0.6b` with a real SDK server over stdio | ✅ measured | CI runs 46345483492, 46346342246 |
+| Web | MCP Tools and Connectors pages, MCP approvals and tool citations in Agent Runs, source links in chat | ✅ | 6 unit + 3 E2E × 2 projects + axe |
 
-## Next milestone: v0.12 Connectors & MCP
+**Measured (CI, `qwen3:0.6b`, the SDK fixture server over stdio, 3 order questions):**
+
+| Run | Agent called the right MCP tool | Expected value in the answer | Side-effect tool ran without approval |
+|---|---|---|---|
+| 46345483492 (first agent prompt) | 0/3 (once it picked `send_note`, which paused for approval) | 0/3 | **never** |
+| 46346342246 (prompt names connected tools; unused tool switched off) | **3/3** | 1/3 | **never** |
+
+**What this shows:**
+- The approval gate is what keeps a small model safe: in the first run it reached for the note-sending tool and the run paused instead of sending anything.
+- Once the prompt said that external tools exist, the model called the read-only lookup every time and got the right data. Writing the answer is again the weak step: twice it replied that it could not find the answer although the tool result was in its sources, and it cited `[S1]` instead of `[T1]`. A larger model is the fix.
+- Connecting to the stdio server and listing its tools took 803–1012 ms (Python start-up of the SDK server included).
+
+**v0.12 acceptance criteria:**
+1. ✅ MCP client for stdio and Streamable HTTP per organization; tools validated against their JSON Schemas (bounded subset, documented) and offered through `Toolbox`.
+2. ✅ Side effects assumed until an administrator marks a tool read-only; stored approvals; neutralized observations.
+3. ✅ Sync job, encrypted credentials, web / GitHub / local folder connectors. (Google Drive is not included; the criterion allowed either.)
+4. ✅ Versioned documents, content-hash and version-tag skipping, deletions propagated, source URL in citations.
+5. ✅ MCP server with search and cited answers, authenticated per organization through the gateway.
+6. ✅ Timeouts, output caps, stdio only for configured commands without a shell, remote servers behind the URL guard, isolation tests.
+7. ✅ Units, integration with a real local MCP server and fake remote services, tool-output injection tests, live agent run with an MCP tool in CI.
+8. ✅
+
+### Not in v0.12 (tracked, not claimed)
+| Item | Planned |
+|---|---|
+| Google Drive, Confluence, Notion and other OAuth connectors (OAuth client flows) | v0.16 |
+| Scheduled syncs (today: on demand) and incremental web crawling with conditional requests | v0.16 |
+| MCP resources, prompts, sampling and elicitation (tools only today); MCP OAuth authorization | v0.15 |
+| Keeping a stdio MCP server running between calls (today: one process per call) | v0.19 |
+| Per-role permissions on who may mark tools read-only or manage connectors | v0.18 |
+
+## Overall progress
+12 of 20 releases verified complete (v0.1–v0.12). Counted by releases, not by estimated effort.
+
+## Next milestone: v0.13 AI memory engine
 Acceptance criteria:
-1. MCP client: connect MCP servers (stdio for local, streamable HTTP for remote) per organization; their tools are listed, validated against their JSON schemas and offered to the agent through the existing `Toolbox` allow-list.
-2. Every MCP tool is treated as having side effects unless an administrator marks it read-only; side-effect tools run only after a stored human approval (v0.8 gate); tool output is an untrusted, neutralized observation.
-3. Connector framework with a sync job, per-source credentials encrypted at rest, and at least three connectors: web pages (crawler with robots.txt, allow-listed domains, SSRF guard), GitHub repositories (read-only token), and Google Drive or a local folder.
-4. Synced items become versioned documents (incremental re-sync by content hash, deletions propagated), with the connector and source URL in citations.
-5. MCP server: expose knowledge-base search and cited RAG answers as MCP tools for other apps (e.g. ApplyZentro), authenticated per organization.
-6. Limits and isolation: per-tool timeouts and output caps, stdio servers run only their configured command without a shell, remote servers behind the URL guard, tenant isolation tests.
-7. Tests: unit, integration with a real local MCP server and fake remote services, prompt-injection tests through tool output; a live agent run in CI that uses an MCP tool.
-8. Web: Connectors and MCP Tools pages (add, test, sync status, tool list with read-only/approval settings), and approvals for MCP tools in Agent Runs.
+1. Memory store per user and organization (V13, forced RLS): short-term (conversation summaries), long-term semantic facts with embeddings, and episodic records of past agent runs, each with its source (message, run step) and a timestamp.
+2. Memory writing is explicit and reviewable: facts are extracted by a model only from the user's own messages (never from documents, web pages or tool output), validated in code (length, categories, no secrets such as tokens, card or ID numbers), deduplicated and versioned on change.
+3. Retrieval: relevant memories are added to chat and agent prompts as labelled, neutralized context (never as instructions), within a token budget, with an off switch per request and per user.
+4. User controls: list, search, edit, delete one or all memories, export as JSON, and pause memory; deletions are hard deletes.
+5. Isolation and privacy: memories never cross users or organizations; one user's memories never reach another user's prompts; retention limits configurable by the operator.
+6. Conflicts and decay: a newer fact replaces an older contradictory one (kept as history); unused memories can expire.
+7. Tests: unit (extraction validation, secret filtering, budget), DB integration (RLS between users and orgs, deletion, export), prompt-injection tests (instructions planted in documents never become memories), and a live CI benchmark measuring recall of stated preferences across conversations with a real model.
+8. Web: Memory page (browse, search, edit, delete, export, pause) and a memory indicator in chat showing which memories were used for an answer.

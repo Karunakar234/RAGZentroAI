@@ -1,6 +1,18 @@
 # Performance Report
 
-_Version 0.11.0 · 2026-11-29 · Sandbox: Linux x86_64, 16 vCPU, 7 GB RAM. Loopback, single client, sequential requests; no load testing yet._
+_Version 0.12.0 · 2026-11-29 · Sandbox: Linux x86_64, 16 vCPU, 7 GB RAM. Loopback, single client, sequential requests; no load testing yet._
+
+## v0.12 measurements (connectors and MCP)
+| Measurement | Result |
+|---|---|
+| Connect to the SDK fixture server over stdio and list its tools (CI CPU runner, includes Python start-up) | 1012 ms (run 46345483492), 803 ms (run 46346342246) |
+| MCP tool call | one process per call over stdio (start-up dominates); not timed separately |
+| Agent with `qwen3:0.6b`, 3 order questions | right tool 0/3 → **3/3** after the prompt change; expected value in the answer 0/3 → 1/3 |
+| Whole live job (14 tests incl. all benchmarks) | 6 min 33 s (run 46346342246) |
+
+The text-to-SQL benchmark ran again in both runs: SQL correct 6/8 both times, answers 2/8 both times, plain RAG 1/8 and 0/8 (run-to-run variance of the 0.6B model).
+
+Known costs: a stdio MCP server is started per call (simple and isolated, but ~1 s on a CI runner); keeping it alive per run is tracked for v0.19. The web crawler is sequential with a polite delay (default 0.5 s per request).
 
 ## v0.11 measurements (structured data)
 | Measurement | Result |

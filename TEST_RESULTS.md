@@ -1,24 +1,32 @@
 # Test Results
 
-_Updated: 2026-11-29 (v0.11.0) · Local: Linux sandbox, Python 3.13.18, Node 22.23.5, PostgreSQL 16.15 + pgvector 0.6.0, Tesseract 5.3.4, Poppler 24.02, Google Chrome · CI: GitHub Actions ubuntu-latest, Temurin 21, pgvector/pgvector:pg16 (pgvector 0.8.7), neo4j:5-community, Tesseract + Poppler from apt, Ollama (latest) with `qwen3:0.6b` + `all-minilm` + `moondream`._
+_Updated: 2026-11-29 (v0.12.0) · Local: Linux sandbox, Python 3.13.18, Node 22.23.5, PostgreSQL 16.15 + pgvector 0.6.0, Tesseract 5.3.4, Poppler 24.02, Google Chrome · CI: GitHub Actions ubuntu-latest, Temurin 21, pgvector/pgvector:pg16 (pgvector 0.8.7), neo4j:5-community, Tesseract + Poppler from apt, Ollama (latest) with `qwen3:0.6b` + `all-minilm` + `moondream`; MCP Python SDK `mcp==2.3.0` (test-only)._
 
-CI run [46320283046](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46320283046) on `feat/v0.11-structured-data` (commit `2afb761`): **7/7 jobs green**, no flaky retries. The previous commit's run, [46319346080](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46319346080), was also fully green (first benchmark measurement); the first push's live job was cancelled by the next push, not failed.
+CI run [46346342246](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46346342246) on `feat/v0.12-connectors-mcp` (commit `fcc88e7`): **7/7 jobs green**, no flaky retries. The first push ([46325179887](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46325179887)) failed the ai-engine job on a mypy error (`AsyncClient | None` passed to the sync service), fixed in the next commit. Run [46345483492](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46345483492) was fully green and gave the first live MCP measurement.
 
 Counts are from the green run. Only results that actually ran are counted.
 
 | Suite | Where | Discovered | Executed | Passed | Failed | Skipped | Blocked | Coverage |
 |---|---|---|---|---|---|---|---|---|
-| database behavioural checks (as `ragz_app`) | local + CI | 26 | 26 | 26 | 0 | 0 | 0 | n/a |
-| ai-engine (pytest; unit + fake servers + real Postgres as `ragz_app` + a second real database for imports + real Neo4j + real Tesseract/Poppler) | local + CI | 409 | 397 | 397 | 0 | 12 (live-model tests, run in the LLM job) | 0 | **93%** lines+branches |
-| ai-engine **live** (real Ollama + real PostgreSQL; incl. graph, multimodal and text-to-SQL benchmarks) | CI | 13 | 13 | 13 | 0 | 0 | 0 | n/a |
-| api-gateway (JUnit 5, incl. Flyway V1–V11 on real Postgres) | CI | 57 | 57 | 57 | 0 | 0 | 0 | JaCoCo artifact (% not read) |
-| web unit (Vitest) | local + CI | 65 | 65 | 65 | 0 | 0 | 0 | not re-measured this iteration |
-| web E2E + axe (Playwright, desktop + mobile) | local + CI | 94 | 91 | 91 | 0 | 3 (intentional, desktop-only) | 0 | n/a |
+| database behavioural checks (as `ragz_app`) | local + CI | 27 | 27 | 27 | 0 | 0 | 0 | n/a |
+| ai-engine (pytest; unit + fake servers + real Postgres as `ragz_app` + real MCP SDK servers/clients + real Neo4j + real Tesseract/Poppler) | local + CI | 463 | 450 | 450 | 0 | 13 (live-model tests, run in the LLM job) | 0 | **92%** lines+branches |
+| ai-engine **live** (real Ollama + real PostgreSQL; incl. graph, multimodal, text-to-SQL and MCP agent runs) | CI | 14 | 14 | 14 | 0 | 0 | 0 | n/a |
+| api-gateway (JUnit 5, incl. Flyway V1–V12 on real Postgres) | CI | 62 | 62 | 62 | 0 | 0 | 0 | JaCoCo artifact (% not read) |
+| web unit (Vitest) | local + CI | 71 | 71 | 71 | 0 | 0 | 0 | not re-measured this iteration |
+| web E2E + axe (Playwright, desktop + mobile) | local + CI | 100 | 97 | 97 | 0 | 3 (intentional, desktop-only) | 0 | n/a |
 | tutorials | local + CI | 21 | 21 | 21 | 0 | 0 | 0 | n/a |
 | full-stack smoke (Docker Compose, real containers, real Ollama embeddings) | CI | 21 assertions | 21 | 21 | 0 | 0 | 0 | n/a |
-| **Total** | | **706** | **691** | **691** | **0** | **15** | **0** | |
+| **Total** | | **779** | **763** | **763** | **0** | **16** | **0** | |
 
-Locally the ai-engine suite ran 395 passed / 14 skipped with the admin database URL set (the Neo4j and live-model tests skip locally).
+## What the v0.12 connector and MCP tests prove
+- **Unit (29):** modern era used statelessly with `_meta` on every request; handshake fallback with `notifications/initialized`; servers offering no version we speak refused (both eras); hostile tool lists filtered (bad names, non-object schemas, oversized schemas, duplicates, pagination); content reduced to text with images and links named; the spec's 5 header-encoding examples; HTTP headers (`MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name`, bearer token), SSE with notifications before the response, 2 MB cap; URL guard (metadata, private) and refused redirects; JSON Schema subset (10 cases) and hostile schemas (500-level nesting, a ReDoS pattern not evaluated, injected parameter names dropped); operator allow-list parsing; unique agent tool names; schema check and approval text on MCP tools; HTML links (base, fragments, `javascript:`, `nofollow`, meta robots); connector config validation; folder escapes via `..` and symlinks.
+- **Interop (9), official MCP SDK server:** stdio in both eras (tools listed, called, hostile output returned verbatim for the agent to neutralize), a tool error, HTTP stateful and stateless in both eras, private address refused unless allowed.
+- **Integration, MCP (10), real PostgreSQL + the SDK server over stdio:** registry, defaults (approval needed), duplicates, unknown command keys, bad names; remote server through a fake host: token sent but never returned, read-only kept on refresh, metadata/`file:` URLs refused, unreachable server recorded; agent runs a read-only tool and cites `T1` with the tool label in the prompt; side-effect tool waits and runs once approved; invalid and denied calls never reach the server; hostile output neutralized; disabled tools/servers and `mcp: false`; other tenants get 404s; our MCP server in both eras with header and version errors, 405, Origin 403, tenant isolation; **the SDK client (auto and legacy) against our server over real HTTP**.
+- **Integration, connectors (5):** web crawl (robots.txt, scope, types, citations with the page URL, unchanged / updated / deleted on re-sync, sync history), redirect out of scope and invalid config; GitHub (token only to the API and never returned, blob-SHA skipping, update and delete, private repo failure deletes nothing); folder (roots only, add / update / delete); one sync at a time, tenant isolation, delete with documents.
+- **Live (CI):** 3 order questions with `qwen3:0.6b` and the SDK server (table in IMPLEMENTATION_STATUS).
+- **Gateway (5):** authentication; MCP headers forwarded but never `Authorization`, cookies or a client `X-Internal-Token`, organization from the principal; foreign Origin 403, GET/DELETE 405; management and connector routes; input validation.
+- **Web:** 6 unit tests (agent tool names, parameter labels, policies, server summary, sync counts, configs, source labels) and 3 E2E tests × 2 projects (connect a server and mark a tool read-only + axe; GitHub connector with sync result and items, token never shown + axe; an MCP approval and a tool citation in Agent Runs).
+- **Database check 26:** MCP servers, tools, connectors and syncs under RLS; new tools need approval; stdio without a key and bad names rejected; one running sync per connector; tenant B sees nothing and cannot attach to A's parents; cascades.
 
 ## What the v0.11 structured-data tests prove
 - **Unit (50):** CSV (BOM, sniffed delimiter, binary and bad encoding refused, column cap, ragged rows); XLSX (every sheet, formulas never evaluated, wrong content, encrypted OLE workbook, a 210 MB ZIP bomb, XML entities refused); 8 hostile headers become safe unique identifiers; type inference and conversion; the sandbox runs aggregates and refuses 16 escape attempts; hidden columns do not exist (also when double-quoted); a 4-way cartesian join stops at the deadline and a large result at the row cap; hostile cells are returned as data but inert in the answer and schema prompts; SQL extraction from model replies (6); 7 unsafe connection strings; host checks (metadata, private, the platform database by name and by address).

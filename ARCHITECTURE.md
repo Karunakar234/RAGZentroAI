@@ -133,6 +133,23 @@ question ─▶ schema prompt (allowed columns, neutralized samples) ─▶ mode
 ```
 See ADR-027.
 
+## Connectors and MCP (v0.12)
+```
+connector (web │ github │ folder) ─▶ items (id, file name, link, version tag) ─▶ unchanged? skip
+   ─▶ upload path (detect by content, generated key, document version + job) ─▶ worker indexes
+   ─▶ items gone after a complete listing ─▶ document deleted          (one running sync per connector)
+
+agent ─▶ Toolbox: built-in tools + mcp_<server>_<tool> (enabled tools of working servers)
+   ─▶ JSON Schema check ─▶ read-only? run : wait for a stored approval
+   ─▶ McpClient: server/discover (2026-07-28) │ initialize (2025-xx)
+        HTTP: URL guard each request, no redirects, ≤ 2 MB │ stdio: operator command, rlimits, no shell
+   ─▶ neutralized <observation> ─▶ evidence T1 (kind="tool result", rule 9)
+
+app ─▶ gateway POST /api/v1/mcp (API key → org, Origin check, MCP headers only) ─▶ engine /v1/mcp
+   ─▶ list_knowledge_bases │ search_knowledge_base │ ask_knowledge_base (cited)
+```
+See ADR-028.
+
 ## Data model (V1)
 `organizations` → `users`, `knowledge_bases` → `documents` → `document_chunks` (embedding `vector(768)`, generated `tsvector`, `parent_chunk_id` for parent-child retrieval) and `audit_events`. Every tenant-owned table has `organization_id` and a **forced RLS policy** keyed on the session setting `app.current_org`. When the setting is missing, queries return zero rows (fail closed).
 
@@ -140,6 +157,6 @@ See ADR-027.
 | Milestone | Change |
 |---|---|
 | v0.3 ✅ | Ingestion pipeline (async jobs table + worker in ai-engine), embedding batches, document versioning (see above) |
-| v0.4–v0.11 ✅ | RAG modules (chat, hybrid retrieval, routing, corrective, agent, graph, multimodal, structured data), each with its own tests and benchmarks |
+| v0.4–v0.12 ✅ | RAG modules (chat, hybrid retrieval, routing, corrective, agent, graph, multimodal, structured data, connectors and MCP), each with its own tests and benchmarks |
 | v0.18 | OIDC resource server (JWT), RBAC, per-request `SET app.current_org`, audit trail |
 | v0.19 | OpenTelemetry tracing, Prometheus metrics, Grafana dashboards, Langfuse |

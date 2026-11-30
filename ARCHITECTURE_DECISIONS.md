@@ -218,3 +218,16 @@ Next.js 16.4.6 · React 19.3 · Tailwind 4.3 · TanStack Query 5.108 · Spring B
 - **Results are sources:** neutralized tables cited as `D1…` with their SQL, labelled in the prompt (rule 8) and in the UI.
 
 **Consequences.** Answers reflect the last import until a re-sync. Every query reloads the in-scope rows (fine up to the 100,000-row limit; large data needs a cached per-version database). SQLite's dialect is what the model must write; small models handle common aggregates (6/8 in CI) but not joins reliably.
+
+## ADR-028: Our own small MCP client and server, approvals by default, connectors through the upload path (accepted, v0.12)
+**Context.** v0.12 connects MCP servers and external sources. The MCP protocol changed shape in 2026-07-28 (stateless, `server/discover`, header mirroring) while most servers still speak the 2025 handshake. The official Python SDK pulls in many runtime dependencies (Starlette server stack, OpenTelemetry, JWT, JSON Schema). MCP tools are third-party code whose descriptions and outputs the model reads, and whose side effects we cannot see.
+
+**Decision.**
+- **A small client and server of our own (tools only)**, speaking 2026-07-28 with a fallback to the 2025 handshake, and **the official SDK as a test-only dependency** to prove interoperability in both directions and both eras. No new runtime dependency.
+- **Side effects are assumed**: every MCP tool needs a stored human approval (the v0.8 gate) until an administrator marks it read-only; server hints are displayed, never trusted; a changed schema resets the mark.
+- **Local servers are operator configuration**: tenants choose from `RAGZ_MCP_STDIO_SERVERS` by key; commands run without a shell under the sandbox launcher's limits. Remote servers are URLs behind the provider URL guard on every request.
+- **Untrusted text stays data**: tool descriptions and output are neutralized, tool results are labelled sources (`T1`), synced content is an ordinary document.
+- **Connectors reuse the upload path**, so content-type detection, generated storage keys, versioning, the worker and RLS apply unchanged; items record why they were skipped or failed; deletions happen only after a complete listing.
+- **Our MCP server sits behind the gateway**, which authenticates the caller, checks `Origin` and forwards only MCP headers; it holds no sessions.
+
+**Consequences.** Only MCP tools are supported (no resources, prompts, sampling or elicitation yet). A stdio server starts per call (~1 s in CI). Google Drive and other OAuth sources wait for OAuth client support. Tool schemas are checked with a bounded subset of JSON Schema; servers must still validate their own input.
