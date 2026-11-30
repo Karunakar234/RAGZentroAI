@@ -20,7 +20,7 @@ Earlier runs on this branch failed and were fixed:
 | SDKs unit (generator 3, TypeScript 6, Python 7) | local + CI | 16 | 16 | 16 | 0 | 0 | 0 | n/a |
 | tutorials | local + CI | 21 | 21 | 21 | 0 | 0 | 0 | n/a |
 | full-stack smoke (Docker Compose), incl. OpenAPI snapshot check, both SDKs against the stack and the CSP header | CI | 25 assertion groups | 25 | 25 | 0 | 0 | 0 | n/a |
-| **Total** | | **932** | **911** | **911** | **0** | **20** | **0** | |
+| **Total** | | **931** | **911** | **911** | **0** | **20** | **0** | |
 
 ## What the v0.15 workspace tests prove
 - **Unit, ai-engine (14):**
