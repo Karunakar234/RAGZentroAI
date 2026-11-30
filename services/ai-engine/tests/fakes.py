@@ -4,6 +4,7 @@ The fake servers sit behind httpx.MockTransport, so the REAL adapters, registry 
 against them. Nothing in ai_engine is mocked.
 """
 
+import dataclasses
 import json
 import uuid
 from collections.abc import Callable
@@ -48,6 +49,14 @@ class FakeStore:
         before = len(self.rows.get(org, []))
         self.rows[org] = [r for r in self.rows.get(org, []) if r.id != provider_id]
         return len(self.rows[org]) < before
+
+    async def update(self, org: UUID, provider_id: UUID, fields: dict[str, Any]) -> ProviderRecord | None:
+        rows = self.rows.get(org, [])
+        for i, r in enumerate(rows):
+            if r.id == provider_id:
+                rows[i] = dataclasses.replace(r, **fields)
+                return rows[i]
+        return None
 
 
 class FakeSink:

@@ -14,6 +14,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -64,6 +65,29 @@ public class ChatController {
     public void get(@AuthenticationPrincipal TenantPrincipal principal, @PathVariable("id") String id,
                     HttpServletResponse response) throws IOException {
         proxy.forward("GET", "/v1/conversations/" + KnowledgeController.uuid(id, "Conversation id"), null,
+            principal.organizationId(), response);
+    }
+
+    @PatchMapping("/conversations/{id}")
+    @Operation(summary = "Rename a conversation ({\"title\": \"...\"})")
+    public void rename(@AuthenticationPrincipal TenantPrincipal principal, @PathVariable("id") String id,
+                       HttpServletRequest request, HttpServletResponse response) throws IOException {
+        proxy.forward("PATCH", "/v1/conversations/" + KnowledgeController.uuid(id, "Conversation id"),
+            AiController.readJsonBody(request), principal.organizationId(), response);
+    }
+
+    @GetMapping("/conversations/{id}/export")
+    @Operation(summary = "Download a conversation as Markdown (default) or JSON, with each answer's sources")
+    public void export(@AuthenticationPrincipal TenantPrincipal principal, @PathVariable("id") String id,
+                       @RequestParam(name = "format", defaultValue = "markdown") String format,
+                       HttpServletResponse response) throws IOException {
+        UUID conversation = KnowledgeController.uuid(id, "Conversation id");
+        if (!format.equals("markdown") && !format.equals("json")) {
+            throw new AiController.BadRequest(HttpStatus.BAD_REQUEST, "format must be markdown or json");
+        }
+        response.setHeader("Content-Disposition", "attachment; filename=\"conversation-" + conversation + "."
+            + (format.equals("json") ? "json" : "md") + "\"");
+        proxy.forward("GET", "/v1/conversations/" + conversation + "/export?format=" + format, null,
             principal.organizationId(), response);
     }
 

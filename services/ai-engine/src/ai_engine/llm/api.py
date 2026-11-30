@@ -167,6 +167,15 @@ def build_router(require_token: Any) -> APIRouter:
                 raise ValueError("'ollama' is reserved for the built-in local provider")
             return v
 
+    class ProviderPatch(BaseModel):
+        """Edit a provider in place. The name (bound into the API key's encryption) and kind cannot change."""
+
+        base_url: str | None = Field(default=None, max_length=500)
+        enabled: bool | None = None
+        api_key: str | None = Field(default=None, min_length=1, max_length=1000)
+        clear_api_key: bool = False
+        pricing: dict[str, PriceIn] | None = Field(default=None, max_length=500)
+
     def provider_out(r: ProviderRecord) -> dict[str, Any]:
         return {
             "id": str(r.id),
@@ -235,6 +244,52 @@ def build_router(require_token: Any) -> APIRouter:
                 409, "Provider exists", f"A provider named '{body.name}' already exists.", "duplicate"
             )
         return JSONResponse(provider_out(rec), status_code=201)
+
+    @router.patch("/providers/{provider_id}", response_model=None)
+    async def update_provider(provider_id: UUID, body: ProviderPatch, org: Org, c: Ctx) -> Response:
+        current = (
+            next((r for r in await c.registry.records(org) if r.id == provider_id), None) if c.store else None
+        )
+        if c.store is None or current is None:
+            return problem(404, "Not found", "No such provider.", "not_found")
+        if body.api_key and body.clear_api_key:
+            return problem(
+                400, "Invalid request", "Set a new API key or clear it, not both.", "invalid_request"
+            )
+        fields: dict[str, Any] = {}
+        if body.base_url is not None:
+            try:
+                await validate_provider_url(body.base_url, c.allow_private_urls, c.registry.resolver)
+            except UnsafeProviderUrl as exc:
+                return problem(400, "Provider URL not allowed", str(exc), "unsafe_provider_url")
+            fields["base_url"] = body.base_url.rstrip("/")
+        if body.enabled is not None:
+            fields["enabled"] = body.enabled
+        if body.pricing is not None:
+            fields["pricing"] = {k: v.model_dump() for k, v in body.pricing.items()}
+        if body.api_key:
+            try:
+                enc = c.box.encrypt(body.api_key, org, current.name)
+            except SecretsUnavailable:
+                return problem(
+                    503,
+                    "Secret storage unavailable",
+                    "Set RAGZ_SECRETS_KEY on the ai-engine to store API keys.",
+                    "secrets_unavailable",
+                )
+            fields |= {
+                "api_key_ciphertext": enc.ciphertext,
+                "api_key_nonce": enc.nonce,
+                "api_key_hint": enc.hint,
+            }
+        elif body.clear_api_key:
+            fields |= {"api_key_ciphertext": None, "api_key_nonce": None, "api_key_hint": None}
+        if not fields:
+            return JSONResponse(provider_out(current))
+        rec = await c.store.update(org, provider_id, fields)
+        if rec is None:
+            return problem(404, "Not found", "No such provider.", "not_found")
+        return JSONResponse(provider_out(rec))
 
     @router.delete("/providers/{provider_id}", status_code=204, response_model=None)
     async def delete_provider(provider_id: UUID, org: Org, c: Ctx) -> Response:

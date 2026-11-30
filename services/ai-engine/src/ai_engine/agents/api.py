@@ -9,7 +9,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from ai_engine.agents.runner import AgentService, BudgetsIn, RunOptions, run_public, step_public
 from ai_engine.agents.store import AgentStore
@@ -19,6 +19,7 @@ from ai_engine.llm.api import Org, problem
 from ai_engine.llm.types import split_model_id
 from ai_engine.memory.api import User
 from ai_engine.observability import correlation_id_var
+from ai_engine.prompts.api import PromptError, PromptRef, prompt_store, resolve
 
 
 @dataclass
@@ -41,7 +42,8 @@ Actx = Annotated[AgentContext, Depends(actx)]
 
 
 class RunIn(BaseModel):
-    question: str = Field(min_length=1, max_length=8000)
+    question: str = Field(default="", max_length=8000)
+    prompt: PromptRef | None = None  # v0.15: use a stored prompt (rendered) as the question
     model: str = Field(min_length=3, max_length=200)
     budgets: BudgetsIn = Field(default_factory=BudgetsIn)
     min_score: float = Field(default=0.3, ge=0, le=1)
@@ -62,10 +64,14 @@ class RunIn(BaseModel):
 
     @field_validator("question")
     @classmethod
-    def _not_blank(cls, v: str) -> str:
-        if not v.strip():
-            raise ValueError("question must not be blank")
+    def _strip(cls, v: str) -> str:
         return v.strip()
+
+    @model_validator(mode="after")
+    def _question_or_prompt(self) -> "RunIn":
+        if not self.question and self.prompt is None:
+            raise ValueError("question must not be blank")
+        return self
 
 
 class DecisionIn(BaseModel):
@@ -110,10 +116,16 @@ def build_agent_router(require_token: Any) -> APIRouter:
     router = APIRouter(prefix="/v1", dependencies=[Depends(require_token)], tags=["agents"])
 
     @router.post("/knowledge-bases/{kb_id}/agent-runs", response_model=None)
-    async def start(kb_id: UUID, body: RunIn, org: Org, c: Actx, user: User) -> Response:
+    async def start(kb_id: UUID, body: RunIn, org: Org, c: Actx, user: User, request: Request) -> Response:
         kb = await c.ingestion.get_kb(org, kb_id)
         if kb is None:
             return problem(404, "Not found", "No such knowledge base.", "not_found")
+        question = body.question
+        if body.prompt is not None:
+            try:
+                question = await resolve(prompt_store(request), org, body.prompt)
+            except PromptError as exc:
+                return problem(exc.status, "Cannot use the prompt", exc.detail, "invalid_request")
         if body.web_search and not c.web_available:
             return problem(
                 400, "Web search not configured", "Set RAGZ_WEB_SEARCH_URL first.", "invalid_request"
@@ -130,7 +142,7 @@ def build_agent_router(require_token: Any) -> APIRouter:
             user=user,
         )
         events = c.service.start(
-            org, kb, body.question, body.model, body.budgets, options, correlation_id_var.get()
+            org, kb, question, body.model, body.budgets, options, correlation_id_var.get()
         )
         return await respond(events, body.stream)
 

@@ -62,6 +62,10 @@ class ProviderStore(Protocol):
         pricing: dict[str, Any],
     ) -> ProviderRecord: ...
     async def delete(self, org: UUID, provider_id: UUID) -> bool: ...
+    async def update(self, org: UUID, provider_id: UUID, fields: dict[str, Any]) -> ProviderRecord | None: ...
+
+
+UPDATABLE = {"base_url", "enabled", "pricing", "api_key_ciphertext", "api_key_nonce", "api_key_hint"}
 
 
 class UsageSink(Protocol):
@@ -131,6 +135,20 @@ class PgProviderStore:
         async with self.db.tenant(org) as conn:
             cur = await conn.execute("DELETE FROM model_providers WHERE id = %s", (provider_id,))
             return cur.rowcount > 0
+
+    async def update(self, org: UUID, provider_id: UUID, fields: dict[str, Any]) -> ProviderRecord | None:
+        """Change the given columns (names from UPDATABLE only); the name and kind never change."""
+        if not fields or set(fields) - UPDATABLE:
+            raise ValueError("invalid fields")
+        sets = ", ".join(f"{k} = %s" for k in fields)
+        values = [Jsonb(v) if k == "pricing" else v for k, v in fields.items()]
+        async with self.db.tenant(org) as conn:
+            cur = await conn.execute(
+                f"UPDATE model_providers SET {sets}, updated_at = now() WHERE id = %s RETURNING {_COLUMNS}",  # noqa: S608
+                (*values, provider_id),
+            )
+            row = await cur.fetchone()
+        return _record(row) if row else None
 
 
 class PgUsageSink:

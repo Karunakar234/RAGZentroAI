@@ -49,6 +49,13 @@ class ConversationStore:
                 )
             return list(await cur.fetchall())
 
+    async def rename(self, org: UUID, conversation_id: UUID, title: str) -> bool:
+        async with self.db.tenant(org) as conn:
+            cur = await conn.execute(
+                "UPDATE conversations SET title = %s WHERE id = %s", (title, conversation_id)
+            )
+            return cur.rowcount > 0
+
     async def delete(self, org: UUID, conversation_id: UUID) -> bool:
         async with self.db.tenant(org) as conn:
             cur = await conn.execute("DELETE FROM conversations WHERE id = %s", (conversation_id,))

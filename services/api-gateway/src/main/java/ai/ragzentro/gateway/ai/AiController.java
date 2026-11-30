@@ -16,6 +16,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -100,6 +101,15 @@ public class AiController {
     public void createProvider(@AuthenticationPrincipal TenantPrincipal principal, HttpServletRequest request,
                                HttpServletResponse response) throws IOException {
         proxy.forward("POST", "/v1/providers", readJsonBody(request), principal.organizationId(), response);
+    }
+
+    @PatchMapping("/providers/{id}")
+    @Operation(summary = "Edit a provider in place: base URL, enabled, prices, replace or clear the API key "
+        + "(the name and kind cannot change)")
+    public void updateProvider(@AuthenticationPrincipal TenantPrincipal principal, @PathVariable("id") String id,
+                               HttpServletRequest request, HttpServletResponse response) throws IOException {
+        proxy.forward("PATCH", "/v1/providers/" + KnowledgeController.uuid(id, "Provider id"), readJsonBody(request),
+            principal.organizationId(), response);
     }
 
     @DeleteMapping("/providers/{id}")

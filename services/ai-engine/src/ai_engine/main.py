@@ -58,6 +58,8 @@ from ai_engine.memory.api import MemoryContext, build_memory_router
 from ai_engine.memory.service import MemoryService
 from ai_engine.memory.store import MemoryStore
 from ai_engine.observability import CorrelationIdMiddleware, configure_logging
+from ai_engine.prompts.api import build_prompt_router
+from ai_engine.prompts.store import PromptStore
 from ai_engine.rag.api import RagContext, build_rag_router
 from ai_engine.rag.service import RagService
 from ai_engine.rag.store import ConversationStore
@@ -279,6 +281,7 @@ def create_app(
                 app.state.graph = GraphContext(
                     graph_store, CommunityBuilder(graph_store, app.state.llm.service), ingestion_store
                 )
+                app.state.prompts = PromptStore(db)
                 agent_store = AgentStore(db)
                 agent_service = AgentService(
                     agent_store,
@@ -375,6 +378,7 @@ def create_app(
     app.include_router(build_rag_router(require_internal_token))
     app.include_router(build_agent_router(require_internal_token))
     app.include_router(build_orchestration_router(require_internal_token))
+    app.include_router(build_prompt_router(require_internal_token))
     app.include_router(build_graph_router(require_internal_token))
     app.include_router(build_data_router(require_internal_token))
     app.include_router(build_mcp_admin_router(require_internal_token))
