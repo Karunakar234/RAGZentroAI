@@ -2,6 +2,45 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: SemVer (0.x = pre-release).
 
+## [0.17.0] - 2026-11-30: Evaluation & optimization studio
+### Added
+- **Datasets** (V17).
+  - Questions with an expected answer, expected sources (document titles), evidence phrases and whether the system should decline.
+  - Sources: JSON, an import (CSV with `|`-separated lists, or JSON), or existing conversations, where each answered question becomes a case with its cited titles.
+  - Versioned; versions are immutable (DB trigger); at most 500 questions per version.
+- **Metrics computed in code** (`evaluation/metrics.py`).
+  - Retrieval: Recall@K, Precision@K, MRR, NDCG@K, hit rate.
+  - Answers: word-overlap F1 with the expected answer, citation correctness, refusal correctness, latency, tokens, cost.
+  - A metric that cannot be computed for a question is missing, never zero.
+- **LLM judge** (optional, per experiment): faithfulness and answer relevance on a fixed 1–5 rubric, scaled to 0–1.
+  - Question, passages and answer reach the judge only as neutralized, delimited data.
+  - A reply that is not valid JSON on the rubric is "no verdict", never a guess.
+- **Experiments**: a dataset version against 1–4 configurations.
+  - A configuration is RAG (knowledge base, strategy, k, min score, model, stored prompt version, corrective RAG) or a published workflow version.
+  - Comparing knowledge bases with different chunking compares chunking.
+  - Runs in the background; every (configuration, question) result is stored before the next, so an experiment resumes after a restart without repeating work and can be stopped.
+  - Shared budgets: pairs, model calls, tokens, cost, time.
+  - Evaluation answers are not kept as conversations.
+- **Comparisons**: every configuration against the baseline with a paired, two-sided permutation (sign-flip) test, exact up to 16 questions and seeded Monte Carlo above.
+- **Suggestions**: the best configuration on the primary metric, flagged when the difference is not significant.
+- **Promotions**:
+  - A suggested RAG configuration can be requested as the knowledge base's defaults (retrieval strategy; k and minimum score as new `answer_defaults`, used by chat when a request does not set them).
+  - Nothing changes until someone approves; the decider is recorded and there is one pending promotion per knowledge base.
+  - The previous settings are stored, and the most recent approved promotion can be rolled back.
+- **Regression gates**:
+  - A dataset, one configuration and metric thresholds (minimums; maximums for latency, tokens and cost).
+  - Run on demand (API/SDK, e.g. from CI) or on a cron schedule (UTC, at most every 5 minutes); the verdict lists every failing metric.
+- **API**:
+  - `/api/v1/eval-metrics`, `/api/v1/eval-datasets` (+ `/{id}`, `/versions`, `/versions/{n}`).
+  - `/api/v1/eval-experiments` (+ `/{id}`, `/stop`, `/promotions`).
+  - `/api/v1/eval-promotions` (+ `/{id}/decision`, `/rollback`).
+  - `/api/v1/eval-gates` (+ `/{id}`, `/runs`).
+  - The SDKs are regenerated.
+- **Web**:
+  - Evaluation Studio: datasets with import, new experiments with up to 4 configurations and a judge, the experiment list, gates with thresholds, promotions with approve, deny and roll back.
+  - Experiment page: metrics per configuration with the best marked, comparisons with p-values, suggestion and promotion request, and a per-question drill-down with answers, retrieved passages marked relevant or not, and the judge's reason.
+  - Dataset page: versions and questions.
+
 ## [0.16.0] - 2026-11-30: Visual workflow builder
 ### Added
 - **Workflow Builder.**

@@ -251,6 +251,99 @@ class _Knowledge:
         return self._c.request("POST", f"/api/v1/knowledge-bases/{quote(id, safe='')}/search", body=body)
 
 
+class _Evaluation:
+    def __init__(self, client: Any) -> None:
+        self._c = client
+
+    def datasets(self) -> Any:
+        """GET /api/v1/eval-datasets — List evaluation datasets with their latest version and question count"""
+        return self._c.request("GET", f"/api/v1/eval-datasets")
+
+    def create_dataset(self, body: Any = None) -> Any:
+        """POST /api/v1/eval-datasets — Create a dataset from cases, an import ({"import": {"format": "csv"|"json", "text": …}}) or conversations ({"conversation_ids": […]})"""
+        return self._c.request("POST", f"/api/v1/eval-datasets", body=body)
+
+    def dataset(self, id: str) -> Any:
+        """GET /api/v1/eval-datasets/{id} — A dataset with its latest version's questions and all versions"""
+        return self._c.request("GET", f"/api/v1/eval-datasets/{quote(id, safe='')}")
+
+    def update_dataset(self, id: str, body: Any = None) -> Any:
+        """PATCH /api/v1/eval-datasets/{id} — Rename a dataset or change its description"""
+        return self._c.request("PATCH", f"/api/v1/eval-datasets/{quote(id, safe='')}", body=body)
+
+    def delete_dataset(self, id: str) -> Any:
+        """DELETE /api/v1/eval-datasets/{id} — Delete a dataset with its versions, experiments and gates"""
+        return self._c.request("DELETE", f"/api/v1/eval-datasets/{quote(id, safe='')}")
+
+    def add_version(self, id: str, body: Any = None) -> Any:
+        """POST /api/v1/eval-datasets/{id}/versions — Add a new version (cases, an import or conversations) with an optional note"""
+        return self._c.request("POST", f"/api/v1/eval-datasets/{quote(id, safe='')}/versions", body=body)
+
+    def version(self, id: str, version: str) -> Any:
+        """GET /api/v1/eval-datasets/{id}/versions/{version} — A dataset version's questions (versions are immutable)"""
+        return self._c.request("GET", f"/api/v1/eval-datasets/{quote(id, safe='')}/versions/{quote(version, safe='')}")
+
+    def experiments(self, query: dict[str, Any] | None = None) -> Any:
+        """GET /api/v1/eval-experiments — List experiments (optionally of one dataset)"""
+        return self._c.request("GET", f"/api/v1/eval-experiments", query=query)
+
+    def create_experiment(self, body: Any = None) -> Any:
+        """POST /api/v1/eval-experiments — Run a dataset against 1-4 configurations in the background (RAG settings, prompt version or a published workflow version), optionally with an LLM judge, under shared budgets"""
+        return self._c.request("POST", f"/api/v1/eval-experiments", body=body)
+
+    def experiment(self, id: str) -> Any:
+        """GET /api/v1/eval-experiments/{id} — An experiment with its summary (metrics per configuration, paired comparisons with p-values, suggestion, gate verdict) and every question's result"""
+        return self._c.request("GET", f"/api/v1/eval-experiments/{quote(id, safe='')}")
+
+    def promote(self, id: str, body: Any = None) -> Any:
+        """POST /api/v1/eval-experiments/{id}/promotions — Request promoting a configuration to its knowledge base's defaults ({"config_index": 1}); nothing changes until the promotion is approved"""
+        return self._c.request("POST", f"/api/v1/eval-experiments/{quote(id, safe='')}/promotions", body=body)
+
+    def stop(self, id: str, body: Any = None) -> Any:
+        """POST /api/v1/eval-experiments/{id}/stop — Stop an experiment before its next question"""
+        return self._c.request("POST", f"/api/v1/eval-experiments/{quote(id, safe='')}/stop", body=body)
+
+    def gates(self) -> Any:
+        """GET /api/v1/eval-gates — Regression gates with their last verdict"""
+        return self._c.request("GET", f"/api/v1/eval-gates")
+
+    def create_gate(self, body: Any = None) -> Any:
+        """POST /api/v1/eval-gates — Create a gate: a dataset, one configuration, metric thresholds (minimums; maximums for latency, tokens and cost) and an optional cron schedule (UTC, at most every 5 minutes)"""
+        return self._c.request("POST", f"/api/v1/eval-gates", body=body)
+
+    def gate(self, id: str) -> Any:
+        """GET /api/v1/eval-gates/{id} — A gate with its last experiment and verdict (passed, failures)"""
+        return self._c.request("GET", f"/api/v1/eval-gates/{quote(id, safe='')}")
+
+    def update_gate(self, id: str, body: Any = None) -> Any:
+        """PATCH /api/v1/eval-gates/{id} — Change a gate's thresholds or schedule, or turn it on or off"""
+        return self._c.request("PATCH", f"/api/v1/eval-gates/{quote(id, safe='')}", body=body)
+
+    def delete_gate(self, id: str) -> Any:
+        """DELETE /api/v1/eval-gates/{id} — Delete a gate"""
+        return self._c.request("DELETE", f"/api/v1/eval-gates/{quote(id, safe='')}")
+
+    def run_gate(self, id: str, body: Any = None) -> Any:
+        """POST /api/v1/eval-gates/{id}/runs — Run a gate now (for CI: poll the returned experiment until it completes, then read summary.gate.passed)"""
+        return self._c.request("POST", f"/api/v1/eval-gates/{quote(id, safe='')}/runs", body=body)
+
+    def metrics(self) -> Any:
+        """GET /api/v1/eval-metrics — The metrics experiments report, with descriptions and direction"""
+        return self._c.request("GET", f"/api/v1/eval-metrics")
+
+    def promotions(self, query: dict[str, Any] | None = None) -> Any:
+        """GET /api/v1/eval-promotions — Promotion history (optionally of one knowledge base)"""
+        return self._c.request("GET", f"/api/v1/eval-promotions", query=query)
+
+    def decide(self, id: str, body: Any = None) -> Any:
+        """POST /api/v1/eval-promotions/{id}/decision — Approve (apply the settings, remembering the previous ones) or deny a pending promotion ({"approve": true|false})"""
+        return self._c.request("POST", f"/api/v1/eval-promotions/{quote(id, safe='')}/decision", body=body)
+
+    def rollback(self, id: str, body: Any = None) -> Any:
+        """POST /api/v1/eval-promotions/{id}/rollback — Restore the settings the knowledge base's most recent approved promotion replaced"""
+        return self._c.request("POST", f"/api/v1/eval-promotions/{quote(id, safe='')}/rollback", body=body)
+
+
 class _System:
     def __init__(self, client: Any) -> None:
         self._c = client
@@ -530,6 +623,7 @@ def attach(client: Any) -> None:
     client.chat = _Chat(client)
     client.structured_data = _StructuredData(client)
     client.knowledge = _Knowledge(client)
+    client.evaluation = _Evaluation(client)
     client.system = _System(client)
     client.workflows = _Workflows(client)
     client.knowledge_graph = _KnowledgeGraph(client)
@@ -539,4 +633,4 @@ def attach(client: Any) -> None:
     client.prompts = _Prompts(client)
 
 
-OPERATION_COUNT = 112
+OPERATION_COUNT = 134

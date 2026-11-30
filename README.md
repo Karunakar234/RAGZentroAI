@@ -6,7 +6,7 @@ RAGZentro AI is an open-source, local-first platform for retrieval-augmented gen
 
 [![CI](https://github.com/Karunakar234/RAGZentroAI/actions/workflows/ci.yml/badge.svg)](https://github.com/Karunakar234/RAGZentroAI/actions/workflows/ci.yml)
 
-> **Status: v0.16.0 — Visual workflow builder (verified).** Ask questions about your documents and tables in the AI Chat, give tasks to the research agent, or explore the knowledge graph:
+> **Status: v0.17.0 — Evaluation & optimization studio (verified).** Ask questions about your documents and tables in the AI Chat, give tasks to the research agent, or explore the knowledge graph:
 > - Keep a knowledge base in sync with web pages, a GitHub repository or a shared folder; connect MCP servers so the agent can use their tools (each tool asks for your approval until you mark it read-only); other apps can use RAGZentro as an MCP server.
 > - Spreadsheets (CSV, XLSX) and read-only PostgreSQL snapshots become tables that chat and agents query with SQL, in a sandbox that only sees the tables and columns you allow; answers cite the query result with its SQL.
 > - Scanned PDFs and images (PNG, JPEG, and pictures inside PDF and DOCX files) are read by OCR; tables become structured rows; a vision model can describe images (labelled as generated, never presented as document text).
@@ -22,7 +22,9 @@ RAGZentro AI is an open-source, local-first platform for retrieval-augmented gen
 >
 > - Workflows: chain retrieval, answers, agents, SQL, tools, conditions and approvals on a canvas; publish immutable versions; run them in the background, on a schedule or from a signed webhook; start from 4 templates.
 >
-> The evaluation and optimization studio arrives in v0.17. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) and [ROADMAP.md](ROADMAP.md).
+> - Evaluation Studio: measure retrieval and answers on your own questions (Recall@K, MRR, NDCG, faithfulness and more), compare up to four configurations with significance tests, promote the winner after approval (with rollback) and run regression gates on a schedule or from CI.
+>
+> Enterprise security hardening (OIDC/JWT, roles, audit, PII redaction, rate limits) arrives in v0.18. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) and [ROADMAP.md](ROADMAP.md).
 
 ## Architecture at a glance
 ```

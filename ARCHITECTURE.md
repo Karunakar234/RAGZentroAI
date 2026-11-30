@@ -190,6 +190,17 @@ manual/API · schedule (cron, claim_due_workflow_schedules) · signed webhook (H
 ```
 See ADR-032.
 
+## Evaluation (v0.17)
+```
+dataset (immutable versions, V17) ──▶ experiment (1-4 configs: RAG settings | prompt version | workflow version)
+   ──claim_eval_experiment──▶ ExperimentRunner: for each (config, question): answer → metrics in code (+ optional judge)
+         └─ eval_results row stored before the next pair (resume, stop, shared budgets)
+   ──▶ summary: per-config means · paired permutation tests vs baseline · suggestion · gate verdict
+suggestion ──request──▶ eval_promotions (pending) ──human approval──▶ knowledge_bases settings + answer_defaults (previous kept; rollback)
+gates: on demand (API/SDK, CI) or cron (claim_due_eval_gates) ──▶ experiment with thresholds ──▶ passed / failures
+```
+See ADR-033.
+
 ## Data model (V1)
 `organizations` → `users`, `knowledge_bases` → `documents` → `document_chunks` (embedding `vector(768)`, generated `tsvector`, `parent_chunk_id` for parent-child retrieval) and `audit_events`. Every tenant-owned table has `organization_id` and a **forced RLS policy** keyed on the session setting `app.current_org`. When the setting is missing, queries return zero rows (fail closed).
 

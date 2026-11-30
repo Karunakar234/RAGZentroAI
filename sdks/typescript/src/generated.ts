@@ -124,6 +124,52 @@ export function operations(r: Requester) {
       /** POST /api/v1/knowledge-bases/{id}/search — Semantic search preview over a knowledge base (full RAG arrives in v0.4) */
       search: (id: string, body?: unknown) => r.request("POST", `/api/v1/knowledge-bases/${encodeURIComponent(id)}/search`, { body }),
     },
+    evaluation: {
+      /** GET /api/v1/eval-datasets — List evaluation datasets with their latest version and question count */
+      datasets: () => r.request("GET", `/api/v1/eval-datasets`),
+      /** POST /api/v1/eval-datasets — Create a dataset from cases, an import ({"import": {"format": "csv"|"json", "text": …}}) or conversations ({"conversation_ids": […]}) */
+      createDataset: (body?: unknown) => r.request("POST", `/api/v1/eval-datasets`, { body }),
+      /** GET /api/v1/eval-datasets/{id} — A dataset with its latest version's questions and all versions */
+      dataset: (id: string) => r.request("GET", `/api/v1/eval-datasets/${encodeURIComponent(id)}`),
+      /** PATCH /api/v1/eval-datasets/{id} — Rename a dataset or change its description */
+      updateDataset: (id: string, body?: unknown) => r.request("PATCH", `/api/v1/eval-datasets/${encodeURIComponent(id)}`, { body }),
+      /** DELETE /api/v1/eval-datasets/{id} — Delete a dataset with its versions, experiments and gates */
+      deleteDataset: (id: string) => r.request("DELETE", `/api/v1/eval-datasets/${encodeURIComponent(id)}`),
+      /** POST /api/v1/eval-datasets/{id}/versions — Add a new version (cases, an import or conversations) with an optional note */
+      addVersion: (id: string, body?: unknown) => r.request("POST", `/api/v1/eval-datasets/${encodeURIComponent(id)}/versions`, { body }),
+      /** GET /api/v1/eval-datasets/{id}/versions/{version} — A dataset version's questions (versions are immutable) */
+      version: (id: string, version: string) => r.request("GET", `/api/v1/eval-datasets/${encodeURIComponent(id)}/versions/${encodeURIComponent(version)}`),
+      /** GET /api/v1/eval-experiments — List experiments (optionally of one dataset) */
+      experiments: (query?: { "dataset_id"?: string | number | boolean }) => r.request("GET", `/api/v1/eval-experiments`, { query }),
+      /** POST /api/v1/eval-experiments — Run a dataset against 1-4 configurations in the background (RAG settings, prompt version or a published workflow version), optionally with an LLM judge, under shared budgets */
+      createExperiment: (body?: unknown) => r.request("POST", `/api/v1/eval-experiments`, { body }),
+      /** GET /api/v1/eval-experiments/{id} — An experiment with its summary (metrics per configuration, paired comparisons with p-values, suggestion, gate verdict) and every question's result */
+      experiment: (id: string) => r.request("GET", `/api/v1/eval-experiments/${encodeURIComponent(id)}`),
+      /** POST /api/v1/eval-experiments/{id}/promotions — Request promoting a configuration to its knowledge base's defaults ({"config_index": 1}); nothing changes until the promotion is approved */
+      promote: (id: string, body?: unknown) => r.request("POST", `/api/v1/eval-experiments/${encodeURIComponent(id)}/promotions`, { body }),
+      /** POST /api/v1/eval-experiments/{id}/stop — Stop an experiment before its next question */
+      stop: (id: string, body?: unknown) => r.request("POST", `/api/v1/eval-experiments/${encodeURIComponent(id)}/stop`, { body }),
+      /** GET /api/v1/eval-gates — Regression gates with their last verdict */
+      gates: () => r.request("GET", `/api/v1/eval-gates`),
+      /** POST /api/v1/eval-gates — Create a gate: a dataset, one configuration, metric thresholds (minimums; maximums for latency, tokens and cost) and an optional cron schedule (UTC, at most every 5 minutes) */
+      createGate: (body?: unknown) => r.request("POST", `/api/v1/eval-gates`, { body }),
+      /** GET /api/v1/eval-gates/{id} — A gate with its last experiment and verdict (passed, failures) */
+      gate: (id: string) => r.request("GET", `/api/v1/eval-gates/${encodeURIComponent(id)}`),
+      /** PATCH /api/v1/eval-gates/{id} — Change a gate's thresholds or schedule, or turn it on or off */
+      updateGate: (id: string, body?: unknown) => r.request("PATCH", `/api/v1/eval-gates/${encodeURIComponent(id)}`, { body }),
+      /** DELETE /api/v1/eval-gates/{id} — Delete a gate */
+      deleteGate: (id: string) => r.request("DELETE", `/api/v1/eval-gates/${encodeURIComponent(id)}`),
+      /** POST /api/v1/eval-gates/{id}/runs — Run a gate now (for CI: poll the returned experiment until it completes, then read summary.gate.passed) */
+      runGate: (id: string, body?: unknown) => r.request("POST", `/api/v1/eval-gates/${encodeURIComponent(id)}/runs`, { body }),
+      /** GET /api/v1/eval-metrics — The metrics experiments report, with descriptions and direction */
+      metrics: () => r.request("GET", `/api/v1/eval-metrics`),
+      /** GET /api/v1/eval-promotions — Promotion history (optionally of one knowledge base) */
+      promotions: (query?: { "knowledge_base_id"?: string | number | boolean }) => r.request("GET", `/api/v1/eval-promotions`, { query }),
+      /** POST /api/v1/eval-promotions/{id}/decision — Approve (apply the settings, remembering the previous ones) or deny a pending promotion ({"approve": true|false}) */
+      decide: (id: string, body?: unknown) => r.request("POST", `/api/v1/eval-promotions/${encodeURIComponent(id)}/decision`, { body }),
+      /** POST /api/v1/eval-promotions/{id}/rollback — Restore the settings the knowledge base's most recent approved promotion replaced */
+      rollback: (id: string, body?: unknown) => r.request("POST", `/api/v1/eval-promotions/${encodeURIComponent(id)}/rollback`, { body }),
+    },
     system: {
       /** GET /api/v1/health — Platform health */
       health: () => r.request("GET", `/api/v1/health`),
@@ -259,4 +305,4 @@ export function operations(r: Requester) {
   };
 }
 
-export const OPERATION_COUNT = 112;
+export const OPERATION_COUNT = 134;

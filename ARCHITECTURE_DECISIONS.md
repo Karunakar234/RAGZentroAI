@@ -284,3 +284,33 @@ Next.js 16.4.6 · React 19.3 · Tailwind 4.3 · TanStack Query 5.108 · Spring B
 - Each node's output is stored as JSON in its step, up to the expression size caps.
 - A paused run holds its place until someone decides; there is no timeout yet.
 
+## ADR-033: Evaluation in code, judged answers as data, promotions behind approval (accepted, v0.17)
+**Context.** Teams need to know whether a change in retrieval strategy, k, model, prompt or workflow actually helps on their own questions, and to roll a better configuration out without breaking chat.
+
+**Decision.**
+- **Datasets.**
+  - Relevance labels are document titles and evidence phrases, not chunk ids, so labels survive re-chunking and the same dataset can compare knowledge bases with different chunking.
+  - Versions are immutable (DB trigger), so every experiment records exactly which questions it ran.
+- **Metrics.**
+  - Computed in code with binary gains; NDCG's ideal list has min(#labels, k) relevant passages.
+  - A metric that cannot be computed is missing, not zero, and aggregates report how many questions they cover.
+- **Judge.**
+  - Optional, with a fixed 1–5 rubric. Inputs are neutralized and delimited, like RAG sources.
+  - The reply counts only as strict JSON within range; anything else is "no verdict".
+  - The judge cannot change the run: it produces numbers only.
+- **Significance.** A paired permutation (sign-flip) test on per-question differences. It is exact for up to 16 questions; above that, a seeded Monte Carlo test with 20,000 rounds keeps results reproducible. No new dependency.
+- **Execution.**
+  - Same pattern as workflows: a `SECURITY DEFINER` claim function that only hands out ids, one stored result per (configuration, question), and resume by skipping stored pairs.
+  - Shared budgets are checked in code before each pair.
+  - Workflow configurations run the published version in the evaluation worker, never through the queue; a run that pauses for approval is stopped, because evaluations never give approvals.
+- **Rollout.**
+  - A promotion writes only knowledge-base retrieval settings and new `answer_defaults` (k, min score), and only after a stored human decision.
+  - The replaced values are stored; only the most recent approved promotion can be rolled back, so older ones cannot overwrite later changes.
+  - Chat uses `answer_defaults` only when a request does not set k or min score.
+
+**Consequences.**
+- Promotions do not change the model or the prompt: chat requests choose those.
+- Workflow versions are promoted by publishing them.
+- Anyone in the organization can approve a promotion until roles arrive (v0.18), including the person who requested it.
+- Evidence labels match passage excerpts (the first 400 characters), so evidence that appears late in a long chunk is not found.
+

@@ -161,7 +161,7 @@
     },
     "/api/v1/agent-runs/{id}/approvals/{approvalId}": {
       "post": {
-        "operationId": "decide_2",
+        "operationId": "decide_3",
         "parameters": [
           {
             "in": "path",
@@ -858,6 +858,469 @@
         "summary": "Create embeddings",
         "tags": [
           "Models"
+        ]
+      }
+    },
+    "/api/v1/eval-datasets": {
+      "get": {
+        "operationId": "datasets",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "List evaluation datasets with their latest version and question count",
+        "tags": [
+          "Evaluation"
+        ]
+      },
+      "post": {
+        "operationId": "createDataset",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Create a dataset from cases, an import ({\"import\": {\"format\": \"csv\"|\"json\", \"text\": …}}) or conversations ({\"conversation_ids\": […]})",
+        "tags": [
+          "Evaluation"
+        ]
+      }
+    },
+    "/api/v1/eval-datasets/{id}": {
+      "delete": {
+        "operationId": "deleteDataset",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Delete a dataset with its versions, experiments and gates",
+        "tags": [
+          "Evaluation"
+        ]
+      },
+      "get": {
+        "operationId": "dataset",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "A dataset with its latest version's questions and all versions",
+        "tags": [
+          "Evaluation"
+        ]
+      },
+      "patch": {
+        "operationId": "updateDataset",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Rename a dataset or change its description",
+        "tags": [
+          "Evaluation"
+        ]
+      }
+    },
+    "/api/v1/eval-datasets/{id}/versions": {
+      "post": {
+        "operationId": "addVersion_1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Add a new version (cases, an import or conversations) with an optional note",
+        "tags": [
+          "Evaluation"
+        ]
+      }
+    },
+    "/api/v1/eval-datasets/{id}/versions/{version}": {
+      "get": {
+        "operationId": "version_1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "A dataset version's questions (versions are immutable)",
+        "tags": [
+          "Evaluation"
+        ]
+      }
+    },
+    "/api/v1/eval-experiments": {
+      "get": {
+        "operationId": "experiments",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "dataset_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "List experiments (optionally of one dataset)",
+        "tags": [
+          "Evaluation"
+        ]
+      },
+      "post": {
+        "operationId": "createExperiment",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Run a dataset against 1-4 configurations in the background (RAG settings, prompt version or a published workflow version), optionally with an LLM judge, under shared budgets",
+        "tags": [
+          "Evaluation"
+        ]
+      }
+    },
+    "/api/v1/eval-experiments/{id}": {
+      "get": {
+        "operationId": "experiment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "An experiment with its summary (metrics per configuration, paired comparisons with p-values, suggestion, gate verdict) and every question's result",
+        "tags": [
+          "Evaluation"
+        ]
+      }
+    },
+    "/api/v1/eval-experiments/{id}/promotions": {
+      "post": {
+        "operationId": "promote",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Request promoting a configuration to its knowledge base's defaults ({\"config_index\": 1}); nothing changes until the promotion is approved",
+        "tags": [
+          "Evaluation"
+        ]
+      }
+    },
+    "/api/v1/eval-experiments/{id}/stop": {
+      "post": {
+        "operationId": "stop_2",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Stop an experiment before its next question",
+        "tags": [
+          "Evaluation"
+        ]
+      }
+    },
+    "/api/v1/eval-gates": {
+      "get": {
+        "operationId": "gates",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Regression gates with their last verdict",
+        "tags": [
+          "Evaluation"
+        ]
+      },
+      "post": {
+        "operationId": "createGate",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Create a gate: a dataset, one configuration, metric thresholds (minimums; maximums for latency, tokens and cost) and an optional cron schedule (UTC, at most every 5 minutes)",
+        "tags": [
+          "Evaluation"
+        ]
+      }
+    },
+    "/api/v1/eval-gates/{id}": {
+      "delete": {
+        "operationId": "deleteGate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Delete a gate",
+        "tags": [
+          "Evaluation"
+        ]
+      },
+      "get": {
+        "operationId": "gate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "A gate with its last experiment and verdict (passed, failures)",
+        "tags": [
+          "Evaluation"
+        ]
+      },
+      "patch": {
+        "operationId": "updateGate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Change a gate's thresholds or schedule, or turn it on or off",
+        "tags": [
+          "Evaluation"
+        ]
+      }
+    },
+    "/api/v1/eval-gates/{id}/runs": {
+      "post": {
+        "operationId": "runGate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Run a gate now (for CI: poll the returned experiment until it completes, then read summary.gate.passed)",
+        "tags": [
+          "Evaluation"
+        ]
+      }
+    },
+    "/api/v1/eval-metrics": {
+      "get": {
+        "operationId": "metrics",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "The metrics experiments report, with descriptions and direction",
+        "tags": [
+          "Evaluation"
+        ]
+      }
+    },
+    "/api/v1/eval-promotions": {
+      "get": {
+        "operationId": "promotions",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "knowledge_base_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Promotion history (optionally of one knowledge base)",
+        "tags": [
+          "Evaluation"
+        ]
+      }
+    },
+    "/api/v1/eval-promotions/{id}/decision": {
+      "post": {
+        "operationId": "decide_2",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Approve (apply the settings, remembering the previous ones) or deny a pending promotion ({\"approve\": true|false})",
+        "tags": [
+          "Evaluation"
+        ]
+      }
+    },
+    "/api/v1/eval-promotions/{id}/rollback": {
+      "post": {
+        "operationId": "rollback_1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Restore the settings the knowledge base's most recent approved promotion replaced",
+        "tags": [
+          "Evaluation"
         ]
       }
     },
