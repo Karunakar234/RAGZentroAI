@@ -104,7 +104,9 @@ class TriggerPatch(BaseModel):
 
 def jsonable(value: Any) -> Any:
     """Deep conversion of rows (UUIDs, datetimes, bytes are never returned) to JSON values."""
-    return json.loads(json.dumps(value, default=lambda v: v.isoformat() if hasattr(v, "isoformat") else str(v)))
+    return json.loads(
+        json.dumps(value, default=lambda v: v.isoformat() if hasattr(v, "isoformat") else str(v))
+    )
 
 
 def _size_ok(value: Any, limit: int) -> bool:
