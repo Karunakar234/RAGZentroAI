@@ -42,6 +42,8 @@ def test_grounded_facts_are_kept_with_fixed_categories() -> None:
         "User's key is sk-abcdefghijklmnop1234",
         "User email is ana@example.com",
         "User SSN 123-45-6789",
+        "Casa Verde serves vegetarian food in Lisbon",  # about the world, not the user (seen in CI)
+        "The guide covers cities in Lisbon",
     ],
 )
 def test_invented_and_secret_facts_are_dropped(text: str) -> None:
