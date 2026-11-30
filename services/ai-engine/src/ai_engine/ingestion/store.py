@@ -89,7 +89,8 @@ def vector_literal(values: Sequence[float]) -> str:
 
 KB_COLUMNS = """kb.id, kb.name, kb.description, kb.embedding_model, kb.embedding_dimensions, kb.chunk_size,
     kb.chunk_overlap, kb.text_search_config, kb.retrieval_strategy, kb.vector_weight, kb.keyword_weight,
-    kb.rerank_model, kb.rerank_method, kb.graph_model, kb.ocr, kb.vision_model, kb.created_at, kb.updated_at,
+    kb.rerank_model, kb.rerank_method, kb.graph_model, kb.ocr, kb.vision_model, kb.answer_defaults, kb.created_at,
+    kb.updated_at,
     (SELECT count(*) FROM documents d WHERE d.knowledge_base_id = kb.id) AS document_count,
     (SELECT coalesce(sum(d.chunk_count), 0) FROM documents d WHERE d.knowledge_base_id = kb.id) AS chunk_count"""
 

@@ -698,6 +698,64 @@ END $$;
 SET app.current_org = '00000000-0000-0000-0000-00000000000a';
 DELETE FROM workflows WHERE id = '00000000-0000-0000-0000-0000000000d1';
 
+-- 31. evaluation: tenant isolation, immutable dataset versions, one pending promotion per knowledge base,
+--     children in the same org, and the claim function hands out queued experiments
+SET app.current_org = '00000000-0000-0000-0000-00000000000a';
+INSERT INTO eval_datasets (id, organization_id, name, knowledge_base_id)
+  VALUES ('00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-00000000000a', 'DS', '00000000-0000-0000-0000-0000000000a1');
+INSERT INTO eval_dataset_versions (id, organization_id, dataset_id, version, cases, created_by)
+  VALUES ('00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000e1', 1,
+          '[{"question": "q"}]', 't');
+INSERT INTO eval_experiments (id, organization_id, dataset_version_id, name, configs, budgets, created_by)
+  VALUES ('00000000-0000-0000-0000-0000000000e3', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000e2',
+          'E', '[{}]', '{}', 't');
+INSERT INTO eval_promotions (organization_id, knowledge_base_id, config_index, settings, requested_by)
+  VALUES ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a1', 0, '{}', 't');
+DO $$
+BEGIN
+  BEGIN
+    UPDATE eval_dataset_versions SET cases = '[{"question": "changed"}]' WHERE id = '00000000-0000-0000-0000-0000000000e2';
+    RAISE EXCEPTION 'a dataset version was changed';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO eval_promotions (organization_id, knowledge_base_id, config_index, settings, requested_by)
+      VALUES ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a1', 1, '{}', 't');
+    RAISE EXCEPTION 'two pending promotions accepted';
+  EXCEPTION WHEN unique_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO eval_experiments (organization_id, dataset_version_id, name, configs, budgets, created_by)
+      VALUES ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000e2', 'E', '[]', '{}', 't');
+    RAISE EXCEPTION 'an experiment without configurations accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  IF (SELECT count(*) FROM claim_eval_experiment(interval '1 minute')) <> 1 THEN RAISE EXCEPTION 'queued experiment not claimed'; END IF;
+END $$;
+SET app.current_org = '00000000-0000-0000-0000-00000000000b';
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM eval_datasets) + (SELECT count(*) FROM eval_dataset_versions) + (SELECT count(*) FROM eval_experiments)
+     + (SELECT count(*) FROM eval_promotions) <> 0 THEN
+    RAISE EXCEPTION 'tenant B can see tenant A evaluations';
+  END IF;
+  BEGIN
+    INSERT INTO eval_experiments (organization_id, dataset_version_id, name, configs, budgets, created_by)
+      VALUES ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000000e2', 'E', '[{}]', '{}', 't');
+    RAISE EXCEPTION 'experiment on a foreign dataset accepted';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO eval_promotions (organization_id, knowledge_base_id, config_index, settings, requested_by)
+      VALUES ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000000a1', 0, '{}', 't');
+    RAISE EXCEPTION 'promotion for a foreign knowledge base accepted';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  END;
+END $$;
+SET app.current_org = '00000000-0000-0000-0000-00000000000a';
+DELETE FROM eval_datasets WHERE id = '00000000-0000-0000-0000-0000000000e1';
+DELETE FROM eval_promotions;
+
 -- 18. conversations and messages are tenant-isolated, and cascade with their knowledge base
 SET app.current_org = '00000000-0000-0000-0000-00000000000a';
 INSERT INTO conversations (id, organization_id, knowledge_base_id, title, model)

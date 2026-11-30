@@ -33,6 +33,9 @@ from ai_engine.corrective.web import SearxngSearch
 from ai_engine.data.api import DataContext, build_data_router
 from ai_engine.data.store import DataStore
 from ai_engine.db import Database
+from ai_engine.evaluation.api import EvalContext, build_evaluation_router
+from ai_engine.evaluation.runner import EvalDeps, EvalWorker, ExperimentRunner
+from ai_engine.evaluation.store import EvalStore
 from ai_engine.graph.api import GraphContext, build_graph_router
 from ai_engine.graph.communities import CommunityBuilder
 from ai_engine.graph.extract import Extractor
@@ -162,6 +165,7 @@ def create_app(
             app.state.mcp = None
             app.state.connectors = None
             app.state.memory = None
+            app.state.evaluation = None
             if db is not None:
                 ingestion_store = IngestionStore(db)
                 graph_store = GraphStore(db)
@@ -336,6 +340,33 @@ def create_app(
                 if settings.workflow_workers > 0:
                     await wf.worker.start()
                     stack.push_async_callback(wf.worker.stop)
+                eval_store = EvalStore(db)
+                runner = ExperimentRunner(
+                    EvalDeps(
+                        eval_store,
+                        ingestion_store,
+                        app.state.rag.service,
+                        app.state.llm.service,
+                        app.state.prompts,
+                        workflow_store,
+                        engine,
+                    )
+                )
+                ev = EvalContext(
+                    eval_store,
+                    runner,
+                    None,
+                    ingestion_store,
+                    app.state.rag.service.conversations,
+                    workflow_store,
+                )
+                ev.worker = EvalWorker(
+                    runner, eval_store, settings.eval_workers, stale_seconds=settings.eval_stale_seconds
+                )
+                app.state.evaluation = ev
+                if settings.eval_workers > 0:
+                    await ev.worker.start()
+                    stack.push_async_callback(ev.worker.stop)
                 if settings.ingestion_workers > 0:
                     await worker.start()
                     stack.push_async_callback(worker.stop)
@@ -415,6 +446,7 @@ def create_app(
     app.include_router(build_orchestration_router(require_internal_token))
     app.include_router(build_prompt_router(require_internal_token))
     app.include_router(build_workflow_router(require_internal_token))
+    app.include_router(build_evaluation_router(require_internal_token))
     app.include_router(build_graph_router(require_internal_token))
     app.include_router(build_data_router(require_internal_token))
     app.include_router(build_mcp_admin_router(require_internal_token))

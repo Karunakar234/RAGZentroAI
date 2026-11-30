@@ -123,6 +123,19 @@ def export_markdown(conv: dict[str, Any], messages: list[dict[str, Any]]) -> str
     return "\n".join(lines).rstrip() + "\n"
 
 
+def answer_defaults(kb: dict[str, Any], body: ChatIn) -> tuple[int, float]:
+    """k and min_score: the request's when it sets them, else the knowledge base's defaults (written by an
+    approved evaluation promotion, v0.17), else the request defaults."""
+    d = kb.get("answer_defaults") or {}
+    k, min_score = body.k, body.min_score
+    if "k" not in body.model_fields_set and isinstance(d.get("k"), int) and 1 <= d["k"] <= 20:
+        k = d["k"]
+    ms = d.get("min_score")
+    if "min_score" not in body.model_fields_set and isinstance(ms, int | float) and 0 <= ms <= 1:
+        min_score = float(ms)
+    return k, min_score
+
+
 def build_rag_router(require_token: Any) -> APIRouter:
     router = APIRouter(prefix="/v1", dependencies=[Depends(require_token)], tags=["chat"])
 
@@ -149,14 +162,15 @@ def build_rag_router(require_token: Any) -> APIRouter:
             if other is None:
                 return problem(404, "Not found", f"No such knowledge base: {other_id}.", "not_found")
             extra.append(other)
+        k, min_score = answer_defaults(kb, body)
         turn = ChatTurn(
             knowledge_base=kb,
             message=message,
             model=body.model,
             fallback_models=body.fallback_models,
             conversation_id=body.conversation_id,
-            k=body.k,
-            min_score=body.min_score,
+            k=k,
+            min_score=min_score,
             temperature=body.temperature,
             max_tokens=body.max_tokens,
             strategy=body.strategy,
