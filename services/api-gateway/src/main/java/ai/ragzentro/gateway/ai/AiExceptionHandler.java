@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @RestControllerAdvice(assignableTypes = {AiController.class, KnowledgeController.class, ChatController.class,
     AgentController.class, GraphController.class, DataController.class, McpController.class,
     ConnectorController.class, MemoryController.class, OrchestrationController.class, PromptController.class,
-    WorkflowController.class})
+    WorkflowController.class, EvaluationController.class})
 class AiExceptionHandler {
 
     @ExceptionHandler(AiController.BadRequest.class)
