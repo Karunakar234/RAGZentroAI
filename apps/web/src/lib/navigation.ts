@@ -51,7 +51,7 @@ export const NAVIGATION: NavGroup[] = [
     item("MCP Tools", "/mcp", Terminal, "v0.12", true),
   ] },
   { title: "Quality & Operations", items: [
-    item("Evaluation Studio", "/evaluation", FlaskConical, "v0.17"),
+    item("Evaluation Studio", "/evaluation", FlaskConical, "v0.17", true),
     item("Execution History", "/executions", History, "v0.14", true),
     item("Monitoring", "/monitoring", Activity, "v0.19"),
     item("Cost & Tokens", "/costs", Coins, "v0.2", true),
@@ -71,4 +71,4 @@ export const RELEASES = [
   "v0.11", "v0.12", "v0.13", "v0.14", "v0.15", "v0.16", "v0.17", "v0.18", "v0.19", "v1.0",
 ] as const;
 
-export const CURRENT_RELEASE = "v0.16";
+export const CURRENT_RELEASE = "v0.17";

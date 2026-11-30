@@ -1345,7 +1345,7 @@ wheels = [
 
 [[package]]
 name = "ragzentro-ai-engine"
-version = "0.16.0"
+version = "0.17.0"
 source = { editable = "." }
 dependencies = [
     { name = "cryptography" },

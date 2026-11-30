@@ -16,7 +16,7 @@ test("home page renders the brand, roadmap and foundation cards", async ({ page 
   await page.goto("/");
   await expect(page).toHaveTitle(/RAGZentro AI/);
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Unlimited AI Intelligence");
-  await expect(page.getByText("Release 16 of 20")).toBeVisible();
+  await expect(page.getByText("Release 17 of 20")).toBeVisible();
   await expect(page.getByText("PostgreSQL + pgvector").first()).toBeVisible();
 });
 
@@ -51,7 +51,7 @@ test("sidebar collapses and planned modules are not navigable", async ({ page, i
   await page.goto("/");
   const nav = page.getByRole("complementary", { name: "Primary" });
   await expect(nav.getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
-  await expect(nav.getByRole("link", { name: "Evaluation Studio" })).toHaveCount(0);
+  await expect(nav.getByRole("link", { name: "Monitoring" })).toHaveCount(0);
   await page.getByRole("button", { name: "Collapse sidebar" }).click();
   await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
 });
