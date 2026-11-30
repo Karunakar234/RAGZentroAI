@@ -623,6 +623,39 @@ BEGIN
   IF (SELECT count(*) FROM agent_runs WHERE question = 'A?') <> 0 THEN RAISE EXCEPTION 'runs outlived their orchestration'; END IF;
 END $$;
 
+-- 29. API keys and prompts are tenant-isolated; key digests are unique; versions stay with their prompt's org
+SET app.current_org = '00000000-0000-0000-0000-00000000000a';
+INSERT INTO api_keys (organization_id, name, key_hash, hint, created_by)
+  VALUES ('00000000-0000-0000-0000-00000000000a', 'ci', decode(repeat('ab', 32), 'hex'), 'Ab12', 'test');
+INSERT INTO prompts (id, organization_id, name) VALUES ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-00000000000a', 'Summary');
+INSERT INTO prompt_versions (organization_id, prompt_id, version, template, created_by)
+  VALUES ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000c1', 1, 'Summarize {{topic}}', 'test');
+DO $$
+BEGIN
+  BEGIN
+    INSERT INTO api_keys (organization_id, name, key_hash, hint, created_by)
+      VALUES ('00000000-0000-0000-0000-00000000000a', 'short', '\x00', 'Ab12', 'test');
+    RAISE EXCEPTION 'a non-SHA-256 digest was accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+END $$;
+SET app.current_org = '00000000-0000-0000-0000-00000000000b';
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM api_keys) + (SELECT count(*) FROM prompts) + (SELECT count(*) FROM prompt_versions) <> 0 THEN
+    RAISE EXCEPTION 'tenant B can see tenant A keys or prompts';
+  END IF;
+  BEGIN
+    INSERT INTO prompt_versions (organization_id, prompt_id, version, template, created_by)
+      VALUES ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000000c1', 2, 'x', 'test');
+    RAISE EXCEPTION 'version attached to a foreign prompt';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  END;
+END $$;
+SET app.current_org = '00000000-0000-0000-0000-00000000000a';
+DELETE FROM prompts WHERE id = '00000000-0000-0000-0000-0000000000c1';
+DELETE FROM api_keys WHERE name = 'ci';
+
 -- 18. conversations and messages are tenant-isolated, and cascade with their knowledge base
 SET app.current_org = '00000000-0000-0000-0000-00000000000a';
 INSERT INTO conversations (id, organization_id, knowledge_base_id, title, model)

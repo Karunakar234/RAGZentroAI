@@ -2,6 +2,7 @@ package ai.ragzentro.gateway.config;
 
 import java.util.List;
 
+import ai.ragzentro.gateway.keys.ApiKeyStore;
 import ai.ragzentro.gateway.security.ApiKeyAuthenticationFilter;
 
 import org.springframework.context.annotation.Bean;
@@ -37,7 +38,7 @@ public class SecurityConfig {
     };
 
     @Bean
-    SecurityFilterChain apiSecurity(HttpSecurity http, RagzProperties props) throws Exception {
+    SecurityFilterChain apiSecurity(HttpSecurity http, RagzProperties props, ApiKeyStore keys) throws Exception {
         http
             .csrf(AbstractHttpConfigurer::disable)
             // withDefaults() resolves the bean NAMED "corsConfigurationSource" (below). Injecting by type is
@@ -54,7 +55,7 @@ public class SecurityConfig {
                 .frameOptions(f -> f.deny()))
             .exceptionHandling(e -> e.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
             // Constructed here (not a @Component) so it runs only inside the security chain.
-            .addFilterBefore(new ApiKeyAuthenticationFilter(props), AnonymousAuthenticationFilter.class)
+            .addFilterBefore(new ApiKeyAuthenticationFilter(props, keys), AnonymousAuthenticationFilter.class)
             .authorizeHttpRequests(a -> a
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 .requestMatchers(HttpMethod.GET, PUBLIC_GET).permitAll()

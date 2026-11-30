@@ -12,6 +12,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
 import ai.ragzentro.gateway.config.RagzProperties;
+import ai.ragzentro.gateway.keys.ApiKeyStore;
 
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -19,7 +20,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Authenticates {@code Authorization: Bearer <api-key>} against the configured bootstrap key.
+ * Authenticates {@code Authorization: Bearer <api-key>}: the configured bootstrap key, or an organization key
+ * created through {@code /api/v1/api-keys} (v0.15, looked up by digest under that organization's RLS).
  *
  * <p>Only the SHA-256 digest of the configured key is kept in memory, and presented keys are compared
  * in constant time. A wrong or missing key leaves the request unauthenticated, so the security chain
@@ -33,8 +35,14 @@ public class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
 
     private final byte[] keyDigest;  // null when API keys are disabled
     private final boolean devOpen;
+    private final ApiKeyStore keys;  // null in tests that only use the bootstrap key
 
     public ApiKeyAuthenticationFilter(RagzProperties props) {
+        this(props, null);
+    }
+
+    public ApiKeyAuthenticationFilter(RagzProperties props, ApiKeyStore keys) {
+        this.keys = keys;
         RagzProperties.Security security = props.security();
         if (security.devOpen() && props.isProduction()) {
             throw new IllegalStateException("ragz.security.dev-open must not be enabled in production");
@@ -62,6 +70,9 @@ public class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
             String presented = header.substring(BEARER.length()).trim();
             if (keyDigest != null && MessageDigest.isEqual(keyDigest, sha256(presented))) {
                 authenticate(new TenantPrincipal(RagzProperties.DEFAULT_ORGANIZATION_ID, "api-key"));
+            } else if (keys != null && presented.startsWith("rgz_")) {
+                keys.authenticate(presented).ifPresent(
+                    id -> authenticate(new TenantPrincipal(id.organizationId(), id.credential())));
             }
             // A presented-but-wrong key is never downgraded to dev-open access.
         } else if (header == null && devOpen) {
