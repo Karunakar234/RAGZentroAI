@@ -250,6 +250,15 @@ def test_summary_suggestion_and_gate_verdict() -> None:
     base_wins = summarize(configs, [result(0, 0, ndcg_at_k=0.9), result(1, 0, ndcg_at_k=0.1)], 1)
     assert base_wins["suggestion"]["config_index"] == 0 and base_wins["suggestion"]["promotable"] is False
     assert summarize(configs[:1], [], 3)["suggestion"] is None
+    # a tie on quality: the cheaper/faster configuration is suggested, and the reason says it is a tie
+    tie = summarize(
+        [{"label": "A", "k": 5}, {"label": "B", "k": 2}],
+        [result(0, 0, ndcg_at_k=0.8, latency_ms=900), result(1, 0, ndcg_at_k=0.8, latency_ms=400)],
+        1,
+        default_kb="kb-1",
+    )
+    assert tie["suggestion"]["config_index"] == 1 and "ties the baseline" in tie["suggestion"]["reason"]
+    assert tie["suggestion"]["settings"] == {"answer_defaults": {"k": 2, "min_score": 0.25}}
     assert promotable({"kind": "workflow"}) is None and promotable({"kind": "rag"}) is None
 
 

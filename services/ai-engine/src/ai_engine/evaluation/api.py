@@ -358,11 +358,13 @@ def build_evaluation_router(require_token: Any) -> APIRouter:
         if out["summary"] is None:  # still running: summarize what is stored so far
             version = await c.store.version_by_id(org, exp["dataset_version_id"])
             gate = await c.store.gate(org, exp["gate_id"]) if exp.get("gate_id") else None
+            ds = await c.store.dataset(org, exp["dataset_id"])
             live = summarize(
                 list(exp["configs"]),
                 results,
                 len(version["cases"]) if version else 0,
                 dict(gate["thresholds"]) if gate else None,
+                str(ds["knowledge_base_id"]) if ds and ds.get("knowledge_base_id") else None,
             )
             out["summary"] = live | {"partial": True}
         version = await c.store.version_by_id(org, exp["dataset_version_id"])

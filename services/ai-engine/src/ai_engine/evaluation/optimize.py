@@ -37,7 +37,13 @@ def summarize(
     results: list[dict[str, Any]],
     n_cases: int,
     thresholds: dict[str, float] | None = None,
+    default_kb: str | None = None,
 ) -> dict[str, Any]:
+    """`default_kb`: the dataset's knowledge base, used by configurations that do not name one."""
+    if default_kb:
+        configs = [
+            c if c.get("knowledge_base_id") else {**c, "knowledge_base_id": default_kb} for c in configs
+        ]
     grouped = by_config(results, len(configs))
     per_config: list[dict[str, Any]] = []
     for i, rows in enumerate(grouped):
@@ -100,7 +106,13 @@ def suggest(
         None,
     )
     significant = bool(vs and vs["significant"] and vs["better"])
-    if i == 0:
+    base_value = per_config[0]["metrics"][primary]
+    if i != 0 and base_value is not None and best["metrics"][primary] == base_value:
+        reason = (
+            f"{best['label']} ties the baseline on {primary} and is cheaper or faster; "
+            "the quality difference is zero on this dataset."
+        )
+    elif i == 0:
         reason = f"The baseline is best on {primary}; keep the current configuration."
     elif significant:
         reason = f"{best['label']} is better than the baseline on {primary} (p < 0.05)."

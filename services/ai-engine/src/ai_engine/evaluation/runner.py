@@ -171,7 +171,13 @@ class ExperimentRunner:
             await store.save_result(org, eid, ci, qi, status, output, metrics, usage, ms)
 
         results = await store.results(org, eid)
-        summary = summarize([c.model_dump(mode="json") for c in configs], results, len(cases), thresholds)
+        summary = summarize(
+            [c.model_dump(mode="json") for c in configs],
+            results,
+            len(cases),
+            thresholds,
+            str(dataset["knowledge_base_id"]) if dataset.get("knowledge_base_id") else None,
+        )
         summary["used"] = {"model_calls": used.model_calls, "tokens": used.tokens, "cost_usd": used.cost_usd}
         if stop_reason:
             summary["stopped_by_budget"] = stop_reason
