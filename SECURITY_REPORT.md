@@ -1,6 +1,19 @@
 # Security Report
 
-_Version 0.13.0 · 2026-11-30_
+_Version 0.14.0 · 2026-11-30_
+
+## v0.14 review (multi-agent orchestration)
+| Threat | Control | Evidence |
+|---|---|---|
+| A specialist using another role's tools (e.g. a document telling the researcher to send a message) | Role allow-list applied when the toolbox is built; unknown tools are refused like any invalid call | unit + integration (researcher's `mcp_send_note` refused, nothing sent) |
+| Side effects hidden inside a team run | Any specialist's side-effect tool pauses the whole orchestration; the decision is recorded with the gateway principal | integration (nothing sent before approval, sent once after) + gateway test |
+| Runaway cost from many agents | Shared and per-agent budgets checked in code before every step and supervisor call | unit (5 exhaustion cases) + integration (stops at `max_model_calls`, ≤ 4 calls) + live |
+| Injection travelling between agents | Specialists get only their own task and return evidence, not messages; the final prompt is built by `build_messages` | integration (no specialist prompt contains the full task) |
+| A model-written plan as an attack surface | Plan validated in code (roles, size, dedupe, relevance); human edits validated with errors reported | unit + integration (operator / analyst without tools → 400) |
+| Two requests driving one run (double approval, resume of a live run) | Conditional `claim` UPDATE; resume only after 60 s of inactivity | integration (second approval 404, resume of a finished run refused) |
+| Cross-tenant access to runs or attaching runs to another tenant's orchestration | Forced RLS on `orchestrations`; same-org/KB trigger on `agent_runs.orchestration_id` | `checks.sql` 28 + integration (other org: 404s, empty list) |
+
+Remaining: stopping takes effect before the next step, not mid-step; the verifier is lexical by default; the relevance check on plan steps is a word-overlap heuristic.
 
 ## v0.13 review (memory)
 | Threat | Control | Evidence |

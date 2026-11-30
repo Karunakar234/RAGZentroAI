@@ -1,6 +1,6 @@
 # Implementation Status
 
-_Last updated: 2026-11-30 · Current version: **0.13.0** · Previous: 0.12.0_
+_Last updated: 2026-11-30 · Current version: **0.14.0** · Previous: 0.13.0_
 
 Legend: ✅ verified by tests that actually ran (locally or in CI) · 🟡 implemented, verification pending · ⬜ not started
 
@@ -271,7 +271,7 @@ Monorepo, Next.js / Spring Boot / FastAPI services, PostgreSQL + pgvector, RLS t
 | Linking each `model_usage` row to its run and step | v0.14 |
 | Native provider tool/function calling (JSON decisions are used today) | v0.12 |
 | Side-effecting tools (connectors, email) behind the approval gate | v0.12 |
-| Multi-agent supervisor/verifier; cross-feature Execution History | v0.14 |
+| Multi-agent supervisor/verifier ✅ shipped in v0.14; Execution History across chat and single-agent runs | v0.17 |
 | Agent evaluation set (task success, steps, cost) with stronger models | v0.17 |
 
 ## v0.9: GraphRAG (✅ complete, verified 2026-11-29)
@@ -479,19 +479,50 @@ Monorepo, Next.js / Spring Boot / FastAPI services, PostgreSQL + pgvector, RLS t
 | Item | Planned |
 |---|---|
 | Memories for individual people behind one API key (needs OIDC users) | v0.18 |
-| Memory inside the agent's tool loop (today: used for the final answer) and a "remember this" tool with approval | v0.14 |
+| Memory inside the agent's tool loop (today: used for the final answer) and a "remember this" tool with approval | v0.16 |
 | Model-based conflict detection instead of the similarity / slot heuristic | v0.17 |
 
-## Overall progress
-13 of 20 releases verified complete (v0.1–v0.13). Counted by releases, not by estimated effort.
+## v0.14: Multi-agent orchestration (✅ complete, verified 2026-11-30)
+| Area | Item | Status | Evidence |
+|---|---|---|---|
+| Supervisor | Plans ≤ 4 steps for researcher / analyst / operator; plan validated in code (roles, size, dedupe, relevance, fallback) | ✅ | unit + integration + live |
+| Specialists | v0.8 agent runs linked by `orchestration_id`; tools filtered by role in the toolbox; roles offered only when they have tools/data | ✅ | unit (`role_allows`) + integration (foreign tool refused; analyst/operator 400 without tables/MCP) |
+| Verifier | Lexical/model verification of the combined answer; unsupported claims to one more researcher run, once; still-unsupported claims reported | ✅ | integration (exactly 2 answer prompts) + live (1 claim sent back) |
+| Budgets | Shared + per-agent; min(own, left) per specialist; checked before every step and supervisor call | ✅ | 7 unit + integration (stopped at 4 model calls) + live (all within caps) |
+| Human control | Plan review/edit, approvals pause the whole run, stop, resume after a crash from the DB, single driver via `claim` | ✅ | integration (5 tests) + gateway |
+| Execution tree | Plan, shared usage with the supervisor's share, every agent with steps and pending approval; citation → agent | ✅ | integration + live (every citation's run is in the tree) + E2E |
+| Isolation | Specialists see only their task; evidence only, through `build_messages`; RLS + same-org trigger | ✅ | integration + `checks.sql` 28 |
+| API / gateway | 8 routes, principal as actor, input validation | ✅ | `OrchestrationProxyTest` (4) |
+| Web | Multi-Agent Workspace and Execution History | ✅ | 6 unit + 2 E2E × 2 projects with axe |
 
-## Next milestone: v0.14 Multi-agent orchestration
+**Live benchmark (`qwen3:0.6b`, three two-part questions, 6 facts):**
+| CI run | Single agent: facts · model calls | Team: facts · model calls | Plans |
+|---|---|---|---|
+| 46364113435 | 2/6 · 11 | 0/6 · 26 | analyst steps in a KB without tables; tasks copied from role descriptions |
+| 46366021315 | 2/6 · 12 | **3/6** · 19 | 2 of 3 plans covered only one part of the question |
+
+**What this shows:** the guarantees held in both runs (no failed or stuck runs, every tool call within its role, budgets respected, every citation traceable to an agent). CI caught two planning weaknesses in the first version, both fixed in code. The 0.6B planner still often drops one part of a two-part question; three questions are too few to rank single vs multi-agent.
+
+**v0.14 acceptance criteria:** 1 ✅ · 2 ✅ (sends back once; lexical by default) · 3 ✅ · 4 ✅ (stop takes effect before the next step) · 5 ✅ (handoffs = plan steps and evidence; agents exchange no free-form messages by design, ADR-030) · 6 ✅ · 7 ✅ · 8 ✅
+
+### Not in v0.14 (tracked, not claimed)
+| Item | Planned |
+|---|---|
+| Parallel specialists (steps run one after another today) | v0.16 |
+| Stopping inside a running step (today: before the next one) | v0.16 |
+| A planner that re-plans after seeing results | v0.16 |
+| Model-based verification by default; quality benchmark with a larger model | v0.17 |
+
+## Overall progress
+14 of 20 releases verified complete (v0.1–v0.14). Counted by releases, not by estimated effort.
+
+## Next milestone: v0.15 Complete frontend workspace
 Acceptance criteria:
-1. A supervisor agent that plans a task into steps and delegates them to specialist agents (researcher over documents, data analyst over tables, tool user over MCP tools), each a v0.8 agent with its own tool allow-list and budget.
-2. A verifier agent that checks the combined answer's claims against the evidence the specialists returned, and sends unsupported parts back once.
-3. Shared budgets enforced in code across all agents of a run (steps, model calls, tokens, cost, time), with per-agent limits.
-4. Human approvals and checkpoints: side-effect tools in any agent pause the whole run; runs resume from the database after a restart; a human can stop or edit a plan before it runs.
-5. Execution history: every agent's steps, handoffs and messages stored and shown as a tree, with which agent produced which citation.
-6. Isolation: agents only see the evidence handed to them; tool output and other agents' messages are untrusted observations.
-7. Tests: unit (planning, handoff validation, budget accounting), DB integration (resume, approvals, isolation), and a live CI benchmark comparing single-agent and multi-agent runs on multi-part questions.
-8. Web: Multi-Agent Workspace (plan view, live tree of agents and steps, approvals, final answer with citations per agent) and Execution History.
+1. Every module in the navigation is reachable: the remaining planned pages (RAG Strategy Studio, Prompt Library, Embeddings, Developer Portal, API Keys, Settings) exist with real data or an honest empty state, and none is a dead link.
+2. A command palette (keyboard and pointer) that searches pages, knowledge bases, documents, conversations and runs, and runs common actions; accessible (axe clean, focus trapped, screen-reader labels).
+3. Mobile navigation menu and a web Content-Security-Policy (nonce-based, no `unsafe-inline` scripts) verified by E2E.
+4. Developer Portal: OpenAPI reference generated from the gateway, copyable examples, and API key management (create with a shown-once secret, list by hint, revoke), keys hashed and scoped to the organization.
+5. Typed SDKs for TypeScript and Python generated from the OpenAPI document, with streaming helpers, published as packages in the repo and tested against the running stack in CI.
+6. Conversation management (rename, delete, export) and editing a provider without deleting it.
+7. Prompt Library: versioned prompt templates per organization with variables, used by chat and agents, stored under RLS.
+8. Tests: unit, gateway, E2E + axe for every new page on desktop and mobile; SDK integration tests in CI.

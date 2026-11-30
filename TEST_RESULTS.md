@@ -1,20 +1,28 @@
 # Test Results
 
-_Updated: 2026-11-30 (v0.13.0) · Local: Linux sandbox, Python 3.13.18, Node 22.23.5, PostgreSQL 16.15 + pgvector 0.6.0 · CI: GitHub Actions ubuntu-latest, Temurin 21, pgvector/pgvector:pg16, neo4j:5-community, Tesseract + Poppler, Ollama with `qwen3:0.6b` + `all-minilm` + `moondream`; MCP SDK `mcp==2.3.0` (test-only)._
+_Updated: 2026-11-30 (v0.14.0) · Local: Linux sandbox, Python 3.13.18, Node 22.23.5, PostgreSQL 16.15 + pgvector 0.6.0 · CI: GitHub Actions ubuntu-latest, Temurin 21, pgvector/pgvector:pg16, neo4j:5-community, Tesseract + Poppler, Ollama with `qwen3:0.6b` + `all-minilm` + `moondream`; MCP SDK `mcp==2.3.0` (test-only)._
 
-CI run [46354122131](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46354122131) on `feat/v0.13-memory` (commit `d20232f`): **7/7 jobs green**. The previous run, [46353359021](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46353359021), was also green but its live memory test stored two facts that were not about the user; the validation was tightened and re-measured.
+CI run [46366021315](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46366021315) on `feat/v0.14-multi-agent` (commit `d290589`): **7/7 jobs green**. The previous run, [46364113435](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46364113435), was also green, but its live benchmark exposed two planning weaknesses that were fixed and re-measured.
 
 | Suite | Where | Discovered | Executed | Passed | Failed | Skipped | Blocked | Coverage |
 |---|---|---|---|---|---|---|---|---|
-| database behavioural checks (as `ragz_app`) | local + CI | 28 | 28 | 28 | 0 | 0 | 0 | n/a |
-| ai-engine (pytest) | local + CI | 483 | 469 | 469 | 0 | 14 (live-model tests, run in the LLM job) | 0 | **92%** lines+branches |
-| ai-engine **live** (real Ollama + PostgreSQL; graph, multimodal, text-to-SQL, MCP and memory) | CI | 15 | 15 | 15 | 0 | 0 | 0 | n/a |
-| api-gateway (JUnit 5, Flyway V1–V13) | CI | 65 | 65 | 65 | 0 | 0 | 0 | JaCoCo artifact (% not read) |
-| web unit (Vitest) | local + CI | 73 | 73 | 73 | 0 | 0 | 0 | not re-measured |
-| web E2E + axe (Playwright, desktop + mobile) | local + CI | 104 | 101 | 101 | 0 | 3 (intentional, desktop-only) | 0 | n/a |
+| database behavioural checks (as `ragz_app`) | local + CI | 29 | 29 | 29 | 0 | 0 | 0 | n/a |
+| ai-engine (pytest) | local + CI | 510 | 495 | 495 | 0 | 15 (live-model tests, run in the LLM job) | 0 | **92%** lines+branches (91.66%) |
+| ai-engine **live** (real Ollama + PostgreSQL; graph, multimodal, text-to-SQL, MCP, memory and multi-agent) | CI | 16 | 16 | 16 | 0 | 0 | 0 | n/a |
+| api-gateway (JUnit 5, Flyway V1–V14) | CI | 69 | 69 | 69 | 0 | 0 | 0 | JaCoCo artifact (% not read) |
+| web unit (Vitest) | local + CI | 79 | 79 | 79 | 0 | 0 | 0 | not re-measured |
+| web E2E + axe (Playwright, desktop + mobile) | local + CI | 108 | 105 | 105 | 0 | 3 (intentional, desktop-only) | 0 | n/a |
 | tutorials | local + CI | 21 | 21 | 21 | 0 | 0 | 0 | n/a |
 | full-stack smoke (Docker Compose) | CI | 21 assertions | 21 | 21 | 0 | 0 | 0 | n/a |
-| **Total** | | **810** | **793** | **793** | **0** | **17** | **0** | |
+| **Total** | | **853** | **835** | **835** | **0** | **18** | **0** | |
+
+## What the v0.14 multi-agent tests prove
+- **Unit (18):** plans parsed and cleaned in code (case, whitespace, duplicates, unknown roles, too-short tasks, junk entries), capped at 4, unavailable roles dropped, malformed replies fall back to one researcher step (5 cases), a step unrelated to the task gets the whole task; human-edited plans validated with errors; role tool allow-lists; a specialist's budget is the smaller of its limits and what is left; each of 5 exhausted budgets stops before the next specialist; cost 0 = unlimited still capped; usage summed across agents.
+- **Integration (8), real PostgreSQL + scripted model:** two researchers answer together with citations naming their agent, usage summed (1 plan + 4 decisions + 1 answer), specialists never see the full task, the tree lists both agents without answers; a researcher's attempt to use an MCP tool is refused and nothing is sent; plan review stops before any agent call, operator/analyst edits rejected without tools/tables, an edited plan runs, a second approval is refused; an operator's side effect pauses the whole team, the researcher only starts after approval, the note is sent exactly once; the shared budget stops the run within 4 model calls; unsupported claims go to one verifier run and the answer is rewritten once; stop, resume after a simulated crash (and refusal for a live or finished run), tenant isolation on get/list/stop/delete; no evidence → no answer call.
+- **Live (CI):** single vs team benchmark (tables in IMPLEMENTATION_STATUS and PERFORMANCE_REPORT).
+- **Gateway (4):** authentication, organization and actor from the principal on start, plan, approvals and resume, forwarding of stop/delete/history, input validation (bad id, limit, content type).
+- **Web:** 6 unit tests (reducer, history restore with a pending approval, citation agent labels, plan validation, budget clamping) and 2 E2E tests × 2 projects (plan review and editing → approval naming the agent → answer with "found by", request bodies checked + axe; Execution History tree with a step that never ran + axe).
+- **Database check 28:** orchestrations under RLS, unknown roles rejected, a run cannot join another tenant's orchestration, runs deleted with their orchestration.
 
 ## What the v0.13 memory tests prove
 - **Unit (13):** grounded facts kept with fixed categories and de-duplicated; 9 candidates rejected (invented, too short, card, password, key, email, SSN, two facts about the world); bad model replies; at most 3 facts; first-person gate, secret patterns, normalization, similarity, vector parsing; memories enter the prompt as labelled, inert `<memory>` blocks with rule 10.

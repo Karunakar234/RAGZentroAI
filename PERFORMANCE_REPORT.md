@@ -1,6 +1,14 @@
 # Performance Report
 
-_Version 0.13.0 · 2026-11-30 · Sandbox: Linux x86_64, 16 vCPU, 7 GB RAM. Loopback, single client, sequential requests; no load testing yet._
+_Version 0.14.0 · 2026-11-30 · Sandbox: Linux x86_64, 16 vCPU, 7 GB RAM. Loopback, single client, sequential requests; no load testing yet._
+
+## v0.14 measurements (multi-agent, `qwen3:0.6b` on the CI CPU runner, 3 two-part questions, 6 facts)
+| Run | Single agent: facts / model calls / time | Team: facts / model calls / time | Note |
+|---|---|---|---|
+| 46364113435 (first version) | 2/6 · 11 · 27.3 s | 0/6 · 26 · 53.9 s | planner gave steps to an analyst with no tables and copied role descriptions as tasks |
+| 46366021315 (roles gated, steps must be about the task) | 2/6 · 12 · 27.5 s | **3/6** · 19 · 40.3 s | planner kept only one part of the question in 2 of 3 plans; the verifier sent back 1 claim |
+
+Overhead: one planning call plus one answer call for the supervisor, and one agent loop per step. Three questions are too few to call either approach better; the table records what happened.
 
 ## v0.13 measurements (memory)
 | Measurement | Result |

@@ -160,6 +160,16 @@ recall: embedding similarity (same model) or word overlap + small priors ─▶ 
 ```
 See ADR-029.
 
+## Multi-agent orchestration (v0.14)
+```
+task ─▶ supervisor plan (≤4 steps, validated in code; optional human review/edit)
+   ─▶ step i: v0.8 agent run (role tool allow-list, own task only, budget = min(per-agent, shared left))
+        └─ side-effect tool ─▶ whole orchestration awaiting_approval ─▶ decide ─▶ continue from the DB
+   ─▶ all evidence ─▶ build_messages ─▶ answer ─▶ verify ─▶ unsupported? one verifier run ─▶ rewrite once
+orchestrations (V14, RLS) 1─n agent_runs(orchestration_id, step_index, role) 1─n agent_steps
+```
+See ADR-030.
+
 ## Data model (V1)
 `organizations` → `users`, `knowledge_bases` → `documents` → `document_chunks` (embedding `vector(768)`, generated `tsvector`, `parent_chunk_id` for parent-child retrieval) and `audit_events`. Every tenant-owned table has `organization_id` and a **forced RLS policy** keyed on the session setting `app.current_org`. When the setting is missing, queries return zero rows (fail closed).
 
@@ -167,6 +177,6 @@ See ADR-029.
 | Milestone | Change |
 |---|---|
 | v0.3 ✅ | Ingestion pipeline (async jobs table + worker in ai-engine), embedding batches, document versioning (see above) |
-| v0.4–v0.12 ✅ | RAG modules (chat, hybrid retrieval, routing, corrective, agent, graph, multimodal, structured data, connectors and MCP), each with its own tests and benchmarks |
+| v0.4–v0.14 ✅ | RAG modules (chat, hybrid retrieval, routing, corrective, agent, graph, multimodal, structured data, connectors and MCP, memory, multi-agent), each with its own tests and benchmarks |
 | v0.18 | OIDC resource server (JWT), RBAC, per-request `SET app.current_org`, audit trail |
 | v0.19 | OpenTelemetry tracing, Prometheus metrics, Grafana dashboards, Langfuse |
