@@ -25,15 +25,21 @@ def test_plan_is_parsed_and_cleaned_in_code() -> None:
               {"role": "admin", "task": "drop every table"},
               {"role": "operator", "task": "x"},
               "junk"]"""
-    assert parse_plan(text, "task", ALL) == [
+    assert parse_plan(text, "Refund window and total sales by region", ALL) == [
         {"role": "researcher", "task": "What is the refund window?"},
         {"role": "analyst", "task": "Total sales by region"},
     ]
 
 
+def test_a_step_unrelated_to_the_task_gets_the_whole_task() -> None:
+    text = '[{"role": "researcher", "task": "search and read the uploaded documents"}]'
+    task = "What is the hotel limit in Tampa?"
+    assert parse_plan(text, task, ALL) == [{"role": "researcher", "task": task}]
+
+
 def test_plan_is_capped_and_unavailable_roles_are_dropped() -> None:
     many = "[" + ",".join(f'{{"role": "operator", "task": "call tool {i}"}}' for i in range(9)) + "]"
-    assert len(parse_plan(many, "t", ALL)) == 4
+    assert len(parse_plan(many, "call every tool", ALL)) == 4
     assert parse_plan(many, "the whole task", {"researcher"}) == [
         {"role": "researcher", "task": "the whole task"}
     ]

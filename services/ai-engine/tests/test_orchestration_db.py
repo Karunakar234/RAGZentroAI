@@ -147,6 +147,10 @@ def test_a_human_reviews_and_edits_the_plan_before_it_runs(tmp_path: Path) -> No
             f"/v1/orchestrations/{oid}/plan", {"steps": [{"role": "operator", "task": "x?!"}]}
         )
         assert status == 400 and "no tools" in body["detail"]  # no MCP tools here -> no operator
+        status, _ = env.post(
+            f"/v1/orchestrations/{oid}/plan", {"steps": [{"role": "analyst", "task": "Sum sales"}]}
+        )
+        assert status == 400  # no tables in this knowledge base -> no analyst
         edited = [{"role": "researcher", "task": "What is the refund request deadline?"}]
         status, evts = env.post(f"/v1/orchestrations/{oid}/plan", {"steps": edited})
         assert status == 200 and by_name(evts, "plan")["steps"] == edited

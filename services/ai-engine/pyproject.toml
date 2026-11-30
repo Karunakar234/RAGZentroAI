@@ -76,6 +76,7 @@ ignore = ["S101"]  # assert is fine in tests
 "src/ai_engine/mcp/store.py" = ["E501"]  # SQL
 "src/ai_engine/connectors/store.py" = ["E501"]  # SQL
 "src/ai_engine/agents/store.py" = ["E501"]  # SQL
+"src/ai_engine/agents/orchestrator.py" = ["E501"]  # prompt text
 "src/ai_engine/agents/orchestration_store.py" = ["E501", "S608"]  # SQL; column names come from UPDATABLE
 "src/ai_engine/memory/*.py" = ["E501"]  # SQL and prompt text  # prompt text  # prompt text reads better unwrapped  # long SQL literals read better unwrapped
 

@@ -50,8 +50,11 @@ ROLE_HELP = {
 PLAN_PROMPT = """You plan work for a team of specialist agents. Split the user's task into 1 to {max} steps.
 Each step is one self-contained question for one specialist. Available specialists:
 {roles}
-Use one step per distinct part of the task; do not add steps the task does not need. Reply with JSON only:
-[{{"role": "<specialist>", "task": "<question for that specialist>"}}, ...]"""
+Use one step per distinct part of the task; do not add steps the task does not need. Each task repeats the
+concrete part of the user's question it answers (names, places, numbers), not the specialist's description.
+Example for "What is our refund window, and how many orders shipped last week?":
+[{{"role": "researcher", "task": "What is the refund window?"}}, {{"role": "analyst", "task": "How many orders shipped last week?"}}]
+Reply with JSON only."""
 
 
 class OrchestrationBudgets(BaseModel):
@@ -75,9 +78,15 @@ class BudgetExhausted(Exception):
         self.reason = reason
 
 
+def _words(text: str) -> set[str]:
+    """Crude stems (first 4 letters) so "ship" matches "shipping"."""
+    return {w[:4] for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) >= 4 or w.isdigit()}
+
+
 def parse_plan(text: str, task: str, roles: set[str]) -> list[dict[str, str]]:
     """Validate the supervisor's plan in code. Anything malformed falls back to one researcher step on the
-    whole task; unknown or unavailable roles, duplicates and excess steps are dropped."""
+    whole task; unknown or unavailable roles, duplicates and excess steps are dropped, and a step that
+    shares no word with the task (e.g. a copied role description) gets the whole task instead."""
     match = re.search(r"\[.*\]", text, re.S)
     steps: list[dict[str, str]] = []
     if match:
@@ -91,6 +100,8 @@ def parse_plan(text: str, task: str, roles: set[str]) -> list[dict[str, str]]:
                 continue
             role = str(item.get("role", "")).strip().lower()
             sub = " ".join(str(item.get("task", "")).split())[:600]
+            if len(sub) >= 3 and not _words(sub) & _words(task):
+                sub = " ".join(task.split())[:600]
             if role not in roles or len(sub) < 3 or (role, sub.lower()) in seen:
                 continue
             seen.add((role, sub.lower()))
@@ -189,9 +200,12 @@ class OrchestratorService:
     async def available_roles(
         self, org: UUID, kb: dict[str, Any], options: dict[str, Any], cid: str
     ) -> set[str]:
-        """Roles whose toolbox is non-empty for this organization (no MCP tools -> no operator)."""
+        """Roles with something to work on: no MCP tools -> no operator; no tables -> no analyst."""
         roles = set()
+        data = self.agents.data
         for role in ROLES:
+            if role == "analyst" and (data is None or not await data.has_tables(org, [kb["id"]])):
+                continue  # nothing to query: the planner must not hand work to an analyst
             box = await self.agents._toolbox(org, kb, self._child_options(options, role, None, 0), cid)
             if box.tools:
                 roles.add(role)
