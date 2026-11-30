@@ -62,6 +62,19 @@ Rules:
 - Use short, specific search queries. Search separately for each part of a multi-part question."""
 
 
+ROLE_TOOLS = {
+    "researcher": {"search", "list_documents", "read_document", "web_search"},
+    "analyst": {"list_tables", "query_data"},
+    "verifier": {"search", "read_document"},
+}
+
+
+def role_allows(role: str, tool: str) -> bool:
+    if role == "operator":
+        return tool.startswith("mcp_")
+    return tool in ROLE_TOOLS.get(role, set())
+
+
 class BudgetsIn(BaseModel):
     """Per-run limits. Defaults are conservative; the upper bounds are server-side caps."""
 
@@ -83,6 +96,11 @@ class RunOptions:
     mcp: bool = True  # v0.12: offer the organization's enabled MCP tools
     memory: bool = True  # v0.13: recall the user's memories for the answer, record the run as an episode
     user: str = "default"  # the authenticated principal whose memories these are
+    # v0.14: a specialist inside an orchestration: its role limits its tools; it hands back evidence only
+    role: str | None = None
+    answer: bool = True
+    orchestration_id: str | None = None
+    step_index: int | None = None
 
     def as_json(self) -> dict[str, Any]:
         return self.__dict__.copy()
@@ -250,6 +268,10 @@ class AgentService:
             for tool in await self.mcp.agent_tools(org):
                 if tool.name not in box.tools:  # built-in tools always win a name clash
                     box.register(tool)
+        if (
+            options.role is not None
+        ):  # a specialist only gets its role's tools (enforced here, not by the prompt)
+            box.tools = {n: t for n, t in box.tools.items() if role_allows(options.role, n)}
         return box
 
     # ------------------------------------------------------------------ entry points
@@ -264,7 +286,15 @@ class AgentService:
         cid: str,
     ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
         run_id = await self.store.create_run(
-            org, kb["id"], question, model, budgets.model_dump(), options.as_json()
+            org,
+            kb["id"],
+            question,
+            model,
+            budgets.model_dump(),
+            options.as_json(),
+            orchestration_id=UUID(options.orchestration_id) if options.orchestration_id else None,
+            step_index=options.step_index,
+            role=options.role,
         )
         state = RunState(
             org,
@@ -597,6 +627,12 @@ class AgentService:
     async def _answer(
         self, state: RunState, stop_reason: str | None
     ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
+        if (
+            not state.options.answer
+        ):  # a specialist: the supervisor writes the answer from everyone's evidence
+            await self._finish(state, "stopped" if stop_reason else "succeeded", stop_reason)
+            yield "done", await self._public_run(state)
+            return
         sources = self._sources(state.evidence(), state.options.context_budget_tokens)
         verification = None
         try:

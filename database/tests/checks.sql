@@ -586,6 +586,43 @@ END $$;
 SET app.current_org = '00000000-0000-0000-0000-00000000000a';
 DELETE FROM memories WHERE id = '00000000-0000-0000-0000-0000000000f1';
 
+-- 28. orchestrations are tenant-isolated; their agent runs must belong to the same organization and KB
+SET app.current_org = '00000000-0000-0000-0000-00000000000a';
+INSERT INTO orchestrations (id, organization_id, knowledge_base_id, task, model, budgets, agent_budgets)
+  VALUES ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-00000000000a',
+          '00000000-0000-0000-0000-0000000000a1', 'Compare A and B', 'ollama/qwen3:8b', '{}', '{}');
+INSERT INTO agent_runs (organization_id, knowledge_base_id, question, model, budgets, orchestration_id, step_index, role)
+  VALUES ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a1', 'A?', 'ollama/qwen3:8b', '{}',
+          '00000000-0000-0000-0000-0000000000b1', 0, 'researcher');
+DO $$
+BEGIN
+  BEGIN
+    INSERT INTO agent_runs (organization_id, knowledge_base_id, question, model, budgets, orchestration_id, role)
+      VALUES ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a1', 'x', 'm', '{}',
+              '00000000-0000-0000-0000-0000000000b1', 'hacker');
+    RAISE EXCEPTION 'unknown role accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+END $$;
+SET app.current_org = '00000000-0000-0000-0000-00000000000b';
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM orchestrations) <> 0 THEN RAISE EXCEPTION 'tenant B can see tenant A orchestrations'; END IF;
+  BEGIN
+    INSERT INTO agent_runs (organization_id, knowledge_base_id, question, model, budgets, orchestration_id)
+      VALUES ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000000a1', 'x', 'm', '{}',
+              '00000000-0000-0000-0000-0000000000b1');
+    RAISE EXCEPTION 'run attached to a foreign orchestration';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  END;
+END $$;
+SET app.current_org = '00000000-0000-0000-0000-00000000000a';
+DELETE FROM orchestrations WHERE id = '00000000-0000-0000-0000-0000000000b1';
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM agent_runs WHERE question = 'A?') <> 0 THEN RAISE EXCEPTION 'runs outlived their orchestration'; END IF;
+END $$;
+
 -- 18. conversations and messages are tenant-isolated, and cascade with their knowledge base
 SET app.current_org = '00000000-0000-0000-0000-00000000000a';
 INSERT INTO conversations (id, organization_id, knowledge_base_id, title, model)

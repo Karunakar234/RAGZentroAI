@@ -18,6 +18,9 @@ from pydantic import BaseModel
 
 from ai_engine import __version__
 from ai_engine.agents.api import AgentContext, build_agent_router
+from ai_engine.agents.orchestration_api import build_orchestration_router
+from ai_engine.agents.orchestration_store import OrchestrationStore
+from ai_engine.agents.orchestrator import OrchestratorService
 from ai_engine.agents.runner import AgentService
 from ai_engine.agents.store import AgentStore
 from ai_engine.agents.tools import Tool
@@ -277,21 +280,23 @@ def create_app(
                     graph_store, CommunityBuilder(graph_store, app.state.llm.service), ingestion_store
                 )
                 agent_store = AgentStore(db)
+                agent_service = AgentService(
+                    agent_store,
+                    ingestion_store,
+                    retriever,
+                    app.state.llm.service,
+                    web=web,
+                    extra_tools=agent_tools,
+                    data=data_store,
+                    mcp=mcp_service,
+                    memory=memory_service,
+                )
                 app.state.agents = AgentContext(
-                    service=AgentService(
-                        agent_store,
-                        ingestion_store,
-                        retriever,
-                        app.state.llm.service,
-                        web=web,
-                        extra_tools=agent_tools,
-                        data=data_store,
-                        mcp=mcp_service,
-                        memory=memory_service,
-                    ),
+                    service=agent_service,
                     store=agent_store,
                     ingestion=ingestion_store,
                     web_available=web is not None,
+                    orchestrator=OrchestratorService(OrchestrationStore(db), agent_service),
                 )
                 if settings.ingestion_workers > 0:
                     await worker.start()
@@ -369,6 +374,7 @@ def create_app(
     app.include_router(build_ingestion_router(require_internal_token))
     app.include_router(build_rag_router(require_internal_token))
     app.include_router(build_agent_router(require_internal_token))
+    app.include_router(build_orchestration_router(require_internal_token))
     app.include_router(build_graph_router(require_internal_token))
     app.include_router(build_data_router(require_internal_token))
     app.include_router(build_mcp_admin_router(require_internal_token))

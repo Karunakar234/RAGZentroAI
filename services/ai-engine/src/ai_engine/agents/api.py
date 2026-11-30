@@ -27,6 +27,7 @@ class AgentContext:
     store: AgentStore
     ingestion: IngestionStore
     web_available: bool
+    orchestrator: Any = None  # OrchestratorService (v0.14)
 
 
 def actx(request: Request) -> AgentContext:

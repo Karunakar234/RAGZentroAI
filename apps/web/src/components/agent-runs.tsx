@@ -314,7 +314,7 @@ const STEP_TONE: Record<AgentStep["status"], string> = {
   ok: "text-ok", error: "text-bad", refused: "text-warn", awaiting_approval: "text-warn", denied: "text-bad",
 };
 
-function StepItem({ step }: { step: AgentStep }) {
+export function StepItem({ step }: { step: AgentStep }) {
   return (
     <li className="glass rounded-xl p-3 text-sm">
       <details open={step.kind !== "answer"}>

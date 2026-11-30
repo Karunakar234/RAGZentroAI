@@ -8,7 +8,7 @@ from psycopg.types.json import Jsonb
 from ai_engine.db import Database
 
 RUN_COLUMNS = """id, knowledge_base_id, question, model, status, stop_reason, budgets, usage, options, answer,
-    citations,    verification, created_at, updated_at, finished_at"""
+    citations,    verification, created_at, updated_at, finished_at, orchestration_id, step_index, role"""
 
 
 class AgentStore:
@@ -23,13 +23,26 @@ class AgentStore:
         model: str,
         budgets: dict[str, Any],
         options: dict[str, Any],
+        orchestration_id: UUID | None = None,
+        step_index: int | None = None,
+        role: str | None = None,
     ) -> UUID:
         async with self.db.tenant(org) as conn:
             cur = await conn.execute(
-                """INSERT INTO agent_runs
-                     (organization_id, knowledge_base_id, question, model, budgets, options)
-                   VALUES (%s, %s, %s, %s, %s, %s) RETURNING id""",
-                (org, kb_id, question, model, Jsonb(budgets), Jsonb(options)),
+                """INSERT INTO agent_runs (organization_id, knowledge_base_id, question, model, budgets, options,
+                     orchestration_id, step_index, role)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                (
+                    org,
+                    kb_id,
+                    question,
+                    model,
+                    Jsonb(budgets),
+                    Jsonb(options),
+                    orchestration_id,
+                    step_index,
+                    role,
+                ),
             )
             row = await cur.fetchone()
             assert row is not None
@@ -180,5 +193,15 @@ class AgentStore:
                    FROM agent_approvals
                    WHERE run_id = %s ORDER BY created_at""",
                 (run_id,),
+            )
+            return list(await cur.fetchall())
+
+    async def orchestration_runs(self, org: UUID, orchestration_id: UUID) -> list[dict[str, Any]]:
+        """The specialist runs of one orchestration, in plan order (a re-run step lists its latest run last)."""
+        async with self.db.tenant(org) as conn:
+            cur = await conn.execute(
+                f"""SELECT {RUN_COLUMNS} FROM agent_runs WHERE orchestration_id = %s
+                    ORDER BY step_index, created_at""",  # noqa: S608
+                (orchestration_id,),
             )
             return list(await cur.fetchall())

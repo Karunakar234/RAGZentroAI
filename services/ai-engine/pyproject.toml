@@ -1,6 +1,6 @@
 [project]
 name = "ragzentro-ai-engine"
-version = "0.13.0"
+version = "0.14.0"
 description = "RAGZentro AI — AI processing service (RAG, agents, model gateway)"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -75,6 +75,8 @@ ignore = ["S101"]  # assert is fine in tests
 "src/ai_engine/mcp/client.py" = ["ASYNC109"]  # protocol timeouts are per request, passed down on purpose
 "src/ai_engine/mcp/store.py" = ["E501"]  # SQL
 "src/ai_engine/connectors/store.py" = ["E501"]  # SQL
+"src/ai_engine/agents/store.py" = ["E501"]  # SQL
+"src/ai_engine/agents/orchestration_store.py" = ["E501", "S608"]  # SQL; column names come from UPDATABLE
 "src/ai_engine/memory/*.py" = ["E501"]  # SQL and prompt text  # prompt text  # prompt text reads better unwrapped  # long SQL literals read better unwrapped
 
 [tool.mypy]
