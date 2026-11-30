@@ -1,8 +1,8 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { KeyRound, Trash2 } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { KeyRound, Pencil, Trash2 } from "lucide-react";
+import { type FormEvent, useRef, useState } from "react";
 
 import { fetchModels } from "@/components/playground";
 import { StatusBadge } from "@/components/status-badge";
@@ -102,6 +102,7 @@ export function ProvidersPanel() {
                   </p>
                 </div>
                 {s && <StatusBadge status={s.status} />}
+                {p.source === "user" && p.id && <ProviderEdit provider={p} onSaved={refresh} />}
                 {p.source === "user" && p.id && (
                   <Button variant="ghost" size="icon" aria-label={`Delete provider ${p.name}`} disabled={remove.isPending}
                     onClick={() => { if (window.confirm(`Delete provider "${p.name}" and its stored key?`)) remove.mutate(p.id!); }}>
@@ -181,3 +182,60 @@ export function ProvidersPanel() {
     </div>
   );
 }
+
+/** Edit a provider in place (v0.15): base URL, on/off, replace or clear the key. The name cannot change. */
+function ProviderEdit({ provider, onSaved }: { provider: { id: string | null; name: string; base_url: string; enabled: boolean; has_api_key: boolean }; onSaved: () => Promise<unknown> | void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [baseUrl, setBaseUrl] = useState(provider.base_url);
+  const [enabled, setEnabled] = useState(provider.enabled);
+  const [apiKey, setApiKey] = useState("");
+  const [clearKey, setClearKey] = useState(false);
+  const [open, setOpen] = useState(false);
+  const save = useMutation({
+    mutationFn: async () => {
+      const body: Record<string, unknown> = { enabled };
+      if (baseUrl !== provider.base_url) body.base_url = baseUrl;
+      if (apiKey) body.api_key = apiKey;
+      else if (clearKey) body.clear_api_key = true;
+      const res = await fetch(`/api/providers/${provider.id}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+      });
+      if (!res.ok) throw new Error(await readProblem(res));
+    },
+    onSuccess: async () => {
+      setApiKey("");
+      ref.current?.close();
+      await onSaved();
+    },
+  });
+  return (
+    <>
+      <Button variant="ghost" size="icon" aria-label={`Edit provider ${provider.name}`} onClick={() => { setOpen(true); ref.current?.showModal(); }}>
+        <Pencil aria-hidden="true" className="h-4 w-4" />
+      </Button>
+      <dialog ref={ref} aria-label={`Edit provider ${provider.name}`} onClose={() => setOpen(false)} className="glass m-auto w-[min(28rem,calc(100vw-2rem))] rounded-2xl p-4 text-fg backdrop:bg-black/50">
+        {open && (
+        <form method="dialog" className="space-y-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+          <p className="font-medium">Edit {provider.name}</p>
+          <label className="block text-xs font-medium text-muted">Base URL
+            <input className={cn(fieldClass, "mt-1")} value={baseUrl} maxLength={500} onChange={(e) => setBaseUrl(e.target.value)} />
+          </label>
+          <label className="block text-xs font-medium text-muted">New API key (leave empty to keep the current one)
+            <input type="password" autoComplete="off" className={cn(fieldClass, "mt-1")} value={apiKey} maxLength={1000} onChange={(e) => setApiKey(e.target.value)} />
+          </label>
+          {provider.has_api_key && (
+            <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={clearKey} disabled={Boolean(apiKey)} onChange={(e) => setClearKey(e.target.checked)} /> Remove the stored key</label>
+          )}
+          <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> Enabled</label>
+          {save.isError && <p role="alert" className="text-xs text-bad">{save.error.message}</p>}
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={() => ref.current?.close()}>Cancel</Button>
+            <Button type="submit" disabled={save.isPending}>Save</Button>
+          </div>
+        </form>
+        )}
+      </dialog>
+    </>
+  );
+}
+

@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
 
 import { AppShell } from "@/components/app-shell";
 import { Providers } from "@/components/providers";
@@ -19,7 +20,10 @@ export const viewport: Viewport = {
   ],
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  // Reading the request makes every page render per request, so Next.js can put the proxy's CSP nonce on
+  // each of its scripts (see src/proxy.ts).
+  await headers();
   // Dark ("Midnight") is the default theme; the toggle switches the class on <html>.
   return (
     <html lang="en" className="dark h-full antialiased" suppressHydrationWarning>

@@ -1,0 +1,14 @@
+{
+  "name": "@ragzentro/sdk",
+  "version": "0.15.0",
+  "description": "TypeScript SDK for the RAGZentro AI API (generated from the gateway's OpenAPI document).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "files": ["src"],
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

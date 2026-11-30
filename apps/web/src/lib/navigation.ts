@@ -32,7 +32,7 @@ export const NAVIGATION: NavGroup[] = [
   { title: "Knowledge", items: [
     item("Knowledge Bases", "/knowledge", LibraryBig, "v0.3", true),
     item("Document Explorer", "/documents", FileSearch, "v0.3", true),
-    item("RAG Strategy Studio", "/rag-studio", Layers, "v0.6"),
+    item("RAG Strategy Studio", "/rag-studio", Layers, "v0.15", true),
     item("Graph Explorer", "/graph", Network, "v0.9", true),
     item("Database Explorer", "/databases", Database, "v0.11", true),
   ] },
@@ -41,12 +41,12 @@ export const NAVIGATION: NavGroup[] = [
     item("Multi-Agent Workspace", "/multi-agent", Boxes, "v0.14", true),
     item("Workflow Builder", "/workflows", Workflow, "v0.16"),
     item("Workflow Templates", "/workflow-templates", FolderKanban, "v0.16"),
-    item("Prompt Library", "/prompts", BookOpen, "v0.15"),
+    item("Prompt Library", "/prompts", BookOpen, "v0.15", true),
     item("Memory", "/memory", Brain, "v0.13", true),
   ] },
   { title: "Models & Integrations", items: [
     item("Models & Providers", "/providers", Cable, "v0.2", true),
-    item("Embeddings", "/embeddings", GitBranch, "v0.15"),
+    item("Embeddings", "/embeddings", GitBranch, "v0.15", true),
     item("Connectors", "/connectors", Plug, "v0.12", true),
     item("MCP Tools", "/mcp", Terminal, "v0.12", true),
   ] },
@@ -57,12 +57,12 @@ export const NAVIGATION: NavGroup[] = [
     item("Cost & Tokens", "/costs", Coins, "v0.2", true),
   ] },
   { title: "Administration", items: [
-    item("Developer Portal", "/developers", ScrollText, "v0.15"),
-    item("API Keys", "/api-keys", KeyRound, "v0.15"),
+    item("Developer Portal", "/developers", ScrollText, "v0.15", true),
+    item("API Keys", "/api-keys", KeyRound, "v0.15", true),
     item("Team", "/team", Users, "v0.18"),
     item("Security & Audit", "/audit", Shield, "v0.18"),
     item("Analytics", "/analytics", BarChart3, "v0.19"),
-    item("Settings", "/settings", Settings, "v0.15"),
+    item("Settings", "/settings", Settings, "v0.15", true),
   ] },
 ];
 
@@ -71,4 +71,4 @@ export const RELEASES = [
   "v0.11", "v0.12", "v0.13", "v0.14", "v0.15", "v0.16", "v0.17", "v0.18", "v0.19", "v1.0",
 ] as const;
 
-export const CURRENT_RELEASE = "v0.14";
+export const CURRENT_RELEASE = "v0.15";

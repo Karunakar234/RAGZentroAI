@@ -15,6 +15,17 @@ function subscribe(onChange: () => void) {
 
 const isDark = () => document.documentElement.classList.contains("dark");
 
+/** Switch between dark and light and remember the choice (also used by the command palette). */
+export function toggleTheme() {
+  const next = !isDark();
+  document.documentElement.classList.toggle("dark", next);
+  try {
+    localStorage.setItem(STORAGE_KEY, next ? "dark" : "light");
+  } catch {
+    /* storage can be unavailable (private mode); the toggle still works for this page */
+  }
+}
+
 export function ThemeToggle() {
   const dark = useSyncExternalStore(subscribe, isDark, () => true);
 
@@ -27,15 +38,7 @@ export function ThemeToggle() {
     }
   }, []);
 
-  function toggle() {
-    const next = !isDark();
-    document.documentElement.classList.toggle("dark", next);
-    try {
-      localStorage.setItem(STORAGE_KEY, next ? "dark" : "light");
-    } catch {
-      /* storage can be unavailable (private mode); the toggle still works for this page */
-    }
-  }
+  const toggle = toggleTheme;
 
   return (
     <Button variant="ghost" size="icon" onClick={toggle} aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}>

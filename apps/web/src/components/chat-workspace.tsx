@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpenCheck, CircleStop, FileText, MessageSquarePlus, SendHorizontal, Trash2 } from "lucide-react";
+import { BookOpenCheck, CircleStop, Download, FileText, MessageSquarePlus, Pencil, SendHorizontal, Trash2 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -23,6 +23,7 @@ import {
   type Verification,
 } from "@/lib/rag";
 import { parseSse } from "@/lib/sse";
+import { pickModel } from "@/lib/preferences";
 import { cn } from "@/lib/utils";
 
 export function ChatWorkspace() {
@@ -50,7 +51,7 @@ export function ChatWorkspace() {
   const endRef = useRef<HTMLDivElement | null>(null);
 
   const activeKb = kbId || kbs.data?.[0]?.id || "";
-  const activeModel = model || chatModels[0]?.id || "";
+  const activeModel = model || pickModel(chatModels.map((m) => m.id));
   const kb = kbs.data?.find((k) => k.id === activeKb);
 
   const documents = useQuery({
@@ -75,12 +76,38 @@ export function ChatWorkspace() {
     setSelected(null);
   }
 
+  // ?conversation=<id> (e.g. from the command palette) opens that conversation once
+  const linked = params.get("conversation");
+  useEffect(() => {
+    if (linked) void Promise.resolve(linked).then(openConversation).catch(() => undefined);
+  }, [linked]);
+
+  // a prompt rendered in the Prompt Library ("Ask in chat") arrives as a one-time draft
+  useEffect(() => {
+    void Promise.resolve().then(() => {
+      try {
+        const draft = sessionStorage.getItem("ragz-chat-draft");
+        if (draft) {
+          sessionStorage.removeItem("ragz-chat-draft");
+          setInput(draft);
+        }
+      } catch {
+        /* storage unavailable */
+      }
+    });
+  }, []);
+
   function newChat() {
     abortRef.current?.abort();
     setConversationId(null);
     setTurns([]);
     setSelected(null);
   }
+
+  const renameConversation = useMutation({
+    mutationFn: ({ id, title }: { id: string; title: string }) => send(`/api/conversations/${id}`, "PATCH", { title }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["conversations", activeKb] }),
+  });
 
   const removeConversation = useMutation({
     mutationFn: (id: string) => send(`/api/conversations/${id}`, "DELETE"),
@@ -239,6 +266,18 @@ export function ChatWorkspace() {
                     c.id === conversationId ? "bg-glass-strong text-fg" : "text-muted hover:bg-glass-strong hover:text-fg")}>
                   {c.title}
                 </button>
+                <Button variant="ghost" size="icon" className="h-7 w-7 shrink-0" aria-label={`Rename conversation ${c.title}`}
+                  disabled={renameConversation.isPending}
+                  onClick={() => {
+                    const title = window.prompt("Rename conversation", c.title)?.trim();
+                    if (title && title !== c.title) renameConversation.mutate({ id: c.id, title });
+                  }}>
+                  <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
+                </Button>
+                <a href={`/api/conversations/${c.id}/export`} download aria-label={`Export conversation ${c.title}`}
+                  className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-muted hover:bg-glass-strong hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50">
+                  <Download aria-hidden="true" className="h-3.5 w-3.5" />
+                </a>
                 <Button variant="ghost" size="icon" className="h-7 w-7 shrink-0" aria-label={`Delete conversation ${c.title}`}
                   disabled={removeConversation.isPending}
                   onClick={() => { if (window.confirm(`Delete "${c.title}"?`)) removeConversation.mutate(c.id); }}>

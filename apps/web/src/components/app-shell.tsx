@@ -1,9 +1,11 @@
 "use client";
 
-import { PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
+import { Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { type ReactNode, Suspense, useState } from "react";
+import { type ReactNode, Suspense, useRef, useState } from "react";
+
+import { CommandPalette } from "@/components/command-palette";
 
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Badge } from "@/components/ui/badge";
@@ -35,8 +37,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
 
         <nav className="flex-1 overflow-y-auto px-2 pb-4">
-          {/* The pathname is runtime data on dynamic routes (Cache Components), so the active-link
-              highlight streams in; the fallback renders the same links without it. */}
+          {/* usePathname needs a Suspense boundary on dynamic routes; the fallback renders the links unhighlighted. */}
           <Suspense fallback={<NavLinks collapsed={collapsed} pathname={null} />}>
             <ActiveNavLinks collapsed={collapsed} />
           </Suspense>
@@ -53,13 +54,9 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="glass sticky top-0 z-10 flex h-14 items-center gap-3 border-x-0 border-t-0 px-4 md:px-6">
+          <MobileMenu />
           <span className="font-semibold md:hidden">RAGZentro AI</span>
-          <div className="glass hidden h-9 max-w-md flex-1 items-center gap-2 rounded-xl px-3 text-sm text-muted sm:flex"
-            aria-label="Global search (available in a later release)">
-            <Search aria-hidden="true" className="h-4 w-4" />
-            <span>Search & commands</span>
-            <kbd className="ml-auto rounded border border-glass-border px-1.5 text-[10px]">Ctrl K</kbd>
-          </div>
+          <CommandPalette />
           <div className="ml-auto flex items-center gap-2">
             <Badge tone="accent">{CURRENT_RELEASE}</Badge>
             <ThemeToggle />
@@ -71,11 +68,36 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 }
 
-function ActiveNavLinks({ collapsed }: { collapsed: boolean }) {
-  return <NavLinks collapsed={collapsed} pathname={usePathname()} />;
+function ActiveNavLinks({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
+  return <NavLinks collapsed={collapsed} pathname={usePathname()} onNavigate={onNavigate} />;
 }
 
-function NavLinks({ collapsed, pathname }: { collapsed: boolean; pathname: string | null }) {
+/** Below the md breakpoint the sidebar is hidden; this opens the same navigation in a modal drawer. */
+function MobileMenu() {
+  const ref = useRef<HTMLDialogElement>(null);
+  const close = () => ref.current?.close();
+  return (
+    <>
+      <Button variant="ghost" size="icon" className="md:hidden" aria-label="Open menu" onClick={() => ref.current?.showModal()}>
+        <Menu aria-hidden="true" className="h-5 w-5" />
+      </Button>
+      <dialog ref={ref} aria-label="Menu" onClick={(e) => { if (e.target === ref.current) close(); }}
+        className="glass m-0 h-full max-h-none w-72 max-w-[85vw] rounded-none p-0 text-fg backdrop:bg-black/50">
+        <div className="flex h-14 items-center justify-between px-4">
+          <span className="font-semibold tracking-tight">RAGZentro AI</span>
+          <Button variant="ghost" size="icon" aria-label="Close menu" onClick={close}><X aria-hidden="true" className="h-5 w-5" /></Button>
+        </div>
+        <nav aria-label="Mobile" className="overflow-y-auto px-2 pb-6">
+          <Suspense fallback={<NavLinks collapsed={false} pathname={null} onNavigate={close} />}>
+            <ActiveNavLinks collapsed={false} onNavigate={close} />
+          </Suspense>
+        </nav>
+      </dialog>
+    </>
+  );
+}
+
+function NavLinks({ collapsed, pathname, onNavigate }: { collapsed: boolean; pathname: string | null; onNavigate?: () => void }) {
   return (
     <>
     {NAVIGATION.map((group) => (
@@ -95,7 +117,7 @@ function NavLinks({ collapsed, pathname }: { collapsed: boolean; pathname: strin
             return (
               <li key={href}>
                 {available ? (
-                  <Link href={href} aria-current={active ? "page" : undefined}
+                  <Link href={href} aria-current={active ? "page" : undefined} onClick={onNavigate}
                     className={cn(base, active ? "bg-glass-strong text-fg" : "text-muted hover:bg-glass-strong hover:text-fg")}
                     title={collapsed ? label : undefined}>
                     {inner}

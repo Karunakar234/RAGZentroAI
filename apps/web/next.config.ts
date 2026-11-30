@@ -9,8 +9,8 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
-  cacheComponents: true,
-  partialPrefetching: true,
+  // v0.15: no Cache Components / partial prerendering. A prerendered static shell cannot carry a per-request
+  // CSP nonce (its inline scripts would be blocked), and this app renders per user anyway. See ADR-031.
   output: "standalone", // minimal server bundle for the Docker image
   poweredByHeader: false,
   turbopack: {

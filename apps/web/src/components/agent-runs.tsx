@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ban, Check, CircleStop, Play, ShieldAlert, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 
 import { TableView } from "@/components/document-explorer";
 import { fetchKnowledgeBases, fieldClass } from "@/components/knowledge-bases";
@@ -21,6 +21,7 @@ import { getJson, send } from "@/lib/knowledge";
 import { readProblem } from "@/lib/models";
 import { citationLabel, describeVerification, segmentAnswer } from "@/lib/rag";
 import { parseSse } from "@/lib/sse";
+import { pickModel } from "@/lib/preferences";
 import { cn } from "@/lib/utils";
 
 const BUDGET_FIELDS: { key: keyof Budgets; label: string; step: number }[] = [
@@ -48,7 +49,7 @@ export function AgentRuns() {
   const abortRef = useRef<AbortController | null>(null);
 
   const activeKb = kbId || kbs.data?.[0]?.id || "";
-  const activeModel = model || chatModels[0]?.id || "";
+  const activeModel = model || pickModel(chatModels.map((m) => m.id));
   const kb = kbs.data?.find((k) => k.id === activeKb);
 
   const history = useQuery({
@@ -106,6 +107,12 @@ export function AgentRuns() {
     setLive(fromDetail(detail));
     setQuestion(detail.question);
   }
+
+  // ?run=<id> (e.g. from the command palette) opens that run once
+  const linkedRun = params.get("run");
+  useEffect(() => {
+    if (linkedRun) void Promise.resolve(linkedRun).then(open).catch(() => undefined);
+  }, [linkedRun]);
 
   const remove = useMutation({
     mutationFn: (id: string) => send(`/api/agent-runs/${id}`, "DELETE"),

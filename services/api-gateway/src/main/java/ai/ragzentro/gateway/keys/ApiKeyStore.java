@@ -19,6 +19,7 @@ import java.util.regex.Pattern;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Component;
@@ -48,6 +49,7 @@ public class ApiKeyStore {
     private final Map<String, Cached> cache = new ConcurrentHashMap<>();
     private final Clock clock;
 
+    @Autowired
     public ApiKeyStore(JdbcTemplate jdbc, TransactionTemplate tx) {
         this(jdbc, tx, Clock.systemUTC());
     }

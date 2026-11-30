@@ -21,6 +21,7 @@ import {
 } from "@/lib/orchestrations";
 import { citationLabel, describeVerification, segmentAnswer } from "@/lib/rag";
 import { parseSse } from "@/lib/sse";
+import { pickModel } from "@/lib/preferences";
 import { cn } from "@/lib/utils";
 
 const PLAN_ROLES: PlanStep["role"][] = ["researcher", "analyst", "operator"];
@@ -75,7 +76,7 @@ export function MultiAgentWorkspace() {
   const [shared, setShared] = useState(DEFAULT_SHARED);
   const [perAgent, setPerAgent] = useState(DEFAULT_BUDGETS);
   const activeKb = kbId || kbs.data?.[0]?.id || "";
-  const activeModel = model || chatModels[0]?.id || "";
+  const activeModel = model || pickModel(chatModels.map((m) => m.id));
   const { live, setLive, busy, stream, abortRef } = useOrchestrationStream(activeKb);
   const [edits, setEdits] = useState<{ id: string; plan: PlanStep[] } | null>(null);
 

@@ -65,6 +65,8 @@ export async function proxyToGateway(path: string, options: ProxyOptions = {}): 
     const headers = new Headers({ "Cache-Control": "no-store", "X-Correlation-ID": correlationId });
     const type = upstream.headers.get("Content-Type");
     if (type) headers.set("Content-Type", type);
+    const disposition = upstream.headers.get("Content-Disposition");
+    if (disposition?.startsWith("attachment;")) headers.set("Content-Disposition", disposition); // exports (v0.15)
     if (upstream.status === 401) {
       return problem(401, "Not authorized",
         "The web server's RAGZ_API_KEY is missing or does not match the gateway's key.", correlationId);

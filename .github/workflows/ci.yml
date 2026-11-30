@@ -156,6 +156,13 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
       - run: npm audit --audit-level=high
+      - name: SDKs (generator, TypeScript and Python unit tests)
+        working-directory: sdks
+        run: |
+          node --test generate.test.mjs
+          node generate.mjs && git diff --exit-code -- typescript/src/generated.ts python/ragzentro/_generated.py
+          (cd typescript && node --test test/client.test.ts && ../../apps/web/node_modules/.bin/tsc -p tsconfig.json)
+          (cd python && python3 -m unittest discover -s tests -p 'test_*.py')
 
   tutorials:
     name: tutorials (learning apps)
@@ -174,6 +181,8 @@ jobs:
     needs: [ai-engine, api-gateway, web]
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
       - name: Configure secrets for the smoke test
         run: |
           cp .env.example .env
@@ -260,6 +269,16 @@ jobs:
           test "$(docker compose exec -T postgres psql -U ragzentro -d ragzentro -tAc \
             "select count(*) from document_chunks where document_id = '$DOC'")" = "0"
           test "$(docker compose exec -T ai-engine sh -c "find /app/data/storage -path '*$DOC*' -type f | wc -l")" = "0"
+          echo "--- v0.15 SDKs: the committed OpenAPI snapshot and generated code match the running gateway"
+          curl -sf http://localhost:8080/v3/api-docs -o /tmp/openapi.json
+          node sdks/generate.mjs --check /tmp/openapi.json
+          echo "--- v0.15 SDKs against the running stack (API key, prompts, search, streaming, revoke)"
+          export RAGZ_API_URL=http://localhost:8080 RAGZ_API_KEY=ci-api-key-0123456789-abcdefghijklmnop RAGZ_KB=$KB
+          (cd sdks/typescript && node test/integration.ts)
+          (cd sdks/python && PYTHONPATH=. python3 tests/integration.py)
+          echo "--- v0.15 web: nonce-based CSP on pages"
+          curl -sI http://localhost:3000/ | tr -d '\r' | grep -i '^content-security-policy:' | tee /tmp/csp.txt
+          grep -q "'nonce-" /tmp/csp.txt && ! grep -q "unsafe-inline" /tmp/csp.txt
       - if: failure()
         run: docker compose logs --no-color | tail -200
       - if: always()
