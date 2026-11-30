@@ -109,6 +109,11 @@ def jsonable(value: Any) -> Any:
     )
 
 
+def jsonable_dict(value: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = jsonable(value)
+    return out
+
+
 def _size_ok(value: Any, limit: int) -> bool:
     return len(json.dumps(value, default=str)) <= limit
 
@@ -118,7 +123,7 @@ def problems_public(problems: list[Any]) -> list[dict[str, Any]]:
 
 
 def run_public(run: dict[str, Any]) -> dict[str, Any]:
-    return jsonable(dict(run))
+    return jsonable_dict(dict(run))
 
 
 async def start_run(
@@ -170,7 +175,7 @@ def trigger_public(t: dict[str, Any]) -> dict[str, Any]:
     out = {k: v for k, v in dict(t).items() if k not in ("secret_ciphertext", "secret_nonce")}
     if t["kind"] == "webhook":
         out["path"] = f"/api/v1/hooks/{{organization}}/{t['id']}"
-    return jsonable(out)
+    return jsonable_dict(out)
 
 
 def build_workflow_router(require_token: Any) -> APIRouter:
@@ -213,7 +218,7 @@ def build_workflow_router(require_token: Any) -> APIRouter:
         versions = await c.store.versions(org, wid)
         draft = next((v for v in versions if v["state"] == "draft"), None)
         _, problems = validate(draft["graph"]) if draft else (None, [])
-        return jsonable(
+        return jsonable_dict(
             {
                 **dict(wf),
                 "draft": dict(draft) if draft else None,

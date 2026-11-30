@@ -260,3 +260,27 @@ Next.js 16.4.6 · React 19.3 · Tailwind 4.3 · TanStack Query 5.108 · Spring B
 - Revoking a key takes up to 30 s to reach other gateway instances.
 - The SDKs are typed by operation, not by payload, until the gateway declares schemas (v0.17).
 
+## ADR-032: Workflows as validated graphs executed step by step from the database (accepted, v0.16)
+**Context.** Users want to chain retrieval, answers, agents, SQL, tools and approvals, run them on schedules or from other systems, and trust that a run does exactly what the published version says, even across restarts.
+
+**Decision.**
+- **Graphs.** A workflow is a JSON graph of 12 typed node kinds. It is validated in code on every save, publish and run: node and handle types, exactly one trigger, every node connected, no cycles, and expressions that may only read nodes that run earlier.
+- **Versions.** Published versions are immutable, enforced by a database trigger; editing after a publish starts a new draft. Rollback copies an old version into the draft.
+- **Expressions.** Conditions and transforms use a small expression language with our own AST interpreter: whitelisted node types and functions, dict and list access only, size caps. There is no `eval` and no Python attribute access.
+- **Execution.**
+  - A background worker claims runs with a `SECURITY DEFINER` function that only hands out ids, the same pattern as V4 ingestion.
+  - Each node's result is stored before the next node starts, so a restarted run reuses finished steps instead of repeating them.
+  - Side effects always pause the run for a stored decision: approval nodes, MCP tools that are not marked read-only, and approvals raised inside agent or multi-agent runs.
+  - Budgets are shared by the whole run, and child agents get at most what is left.
+- **Triggers.**
+  - Schedules use 5-field cron in UTC, at most every 5 minutes, claimed with a short lease.
+  - Webhooks are signed with HMAC-SHA256 over `timestamp.body`, with a 5-minute window and one acceptance per signature.
+  - The secret is encrypted with SecretBox and shown once.
+  - The gateway exposes one public POST route; the organization in its URL is only a hint until the signature verifies.
+- **Dependencies.** React Flow (`@xyflow/react`) is the only new one, for the canvas. Every canvas operation also has a panel equivalent, so the editor works from the keyboard.
+
+**Consequences.**
+- Workflows have no loops yet; cycles are refused.
+- Each node's output is stored as JSON in its step, up to the expression size caps.
+- A paused run holds its place until someone decides; there is no timeout yet.
+

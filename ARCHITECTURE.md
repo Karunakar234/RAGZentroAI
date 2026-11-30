@@ -179,6 +179,17 @@ chat / agent {"prompt": {id, version, variables}} ──▶ prompts/render.py ({
 ```
 See ADR-031.
 
+## Workflows (v0.16)
+```
+editor (React Flow + panel) ──PUT draft──▶ graph.validate ──publish──▶ immutable version (V16, DB trigger)
+manual/API · schedule (cron, claim_due_workflow_schedules) · signed webhook (HMAC, window, replay table)
+   ──▶ workflow_runs (queued) ──claim_workflow_run──▶ WorkflowEngine (one background worker per process)
+         topological order; each node ─▶ workflow_run_steps (output, usage, timing) before the next
+         condition/approval branches · shared budgets · side effects ─▶ workflow_approvals (pause) ─▶ decision ─▶ queued
+         nodes: trigger, prompt, retrieve, answer (RAG), agent, multi_agent, sql, mcp_tool, condition, approval, transform, output
+```
+See ADR-032.
+
 ## Data model (V1)
 `organizations` → `users`, `knowledge_bases` → `documents` → `document_chunks` (embedding `vector(768)`, generated `tsvector`, `parent_chunk_id` for parent-child retrieval) and `audit_events`. Every tenant-owned table has `organization_id` and a **forced RLS policy** keyed on the session setting `app.current_org`. When the setting is missing, queries return zero rows (fail closed).
 

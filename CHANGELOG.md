@@ -2,6 +2,43 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/). Versioning: SemVer (0.x = pre-release).
 
+## [0.16.0] - 2026-11-30: Visual workflow builder
+### Added
+- **Workflow Builder.**
+  - A React Flow canvas (new dependency `@xyflow/react` 13.0.3) plus a keyboard-accessible panel: add, select, configure, connect and disconnect nodes, delete with the Delete key or a button.
+  - 12 typed nodes:
+    - trigger;
+    - prompt template (inline or from the Prompt Library);
+    - retrieve, answer (RAG), agent, multi-agent team, SQL question;
+    - MCP tool;
+    - condition (true/false), approval (approved/denied);
+    - transform, output.
+- **Validated in code** on every save, publish and run (`workflows/graph.py`):
+  - node types and settings;
+  - output handles per node;
+  - exactly one trigger, at least one output, every node connected, no cycles;
+  - both branches of a condition connected;
+  - expressions that may only read nodes that run earlier.
+  Problems are shown per node, and invalid drafts can be saved but never published or test-run.
+- **Safe expressions** (`workflows/expr.py`): Python-like syntax evaluated by our own interpreter.
+  - Allowed: whitelisted functions, dict and list access, size limits.
+  - Not allowed: `eval`, Python attribute access, comprehensions, lambdas or `**`.
+  - Text fields use `{{ … }}` placeholders, rendered in one pass.
+- **Versions** (V16): one draft per workflow, immutable published versions (enforced by a DB trigger), a diff between any two versions (nodes and connections), and rollback into the draft.
+- **Runs in the background.**
+  - A worker claims queued runs, or runs whose worker stopped, through a minimal `SECURITY DEFINER` function.
+  - Every node's step (output, usage, timing, and the child agent or team run) is stored before the next node starts, so a run resumes after a restart without repeating finished steps.
+  - Runs can be stopped.
+  - Budgets are shared by the whole run (steps, model calls, tokens, cost, time), and child agents get at most what is left.
+- **Approvals:** approval nodes, MCP tools that are not marked read-only, and approvals raised inside agent or multi-agent runs pause the run. A stored decision queues it again; the decider is recorded.
+- **Triggers.**
+  - Manual or API, with test runs of the draft.
+  - Schedules: 5-field cron in UTC, at most every 5 minutes.
+  - Signed webhooks: `POST /api/v1/hooks/{organization}/{trigger}` with `X-Ragz-Timestamp` and `X-Ragz-Signature: sha256=HMAC(secret, timestamp.body)`, a 5-minute window, and one acceptance per signature. The secret is encrypted and shown once.
+- **Templates:** Document Q&A, Research report with agents, Data question with SQL, Triage with approval.
+- **API:** `/api/v1/workflows` (+ `/{id}`, `/validate`, `/draft`, `/publish`, `/versions/{n}`, `/diff`, `/rollback`, `/runs`, `/triggers`), `/api/v1/workflow-runs` (+ `/{id}`, `/stop`, `/approvals/{id}`), `/api/v1/workflow-triggers/{id}`, `/api/v1/workflow-templates`, `/api/v1/hooks/{org}/{trigger}` (public, signature-checked). The SDKs are regenerated.
+- **Web:** Workflow Builder (list, recent runs), editor (canvas, panel, problems, save, publish, test runs with a live step view and approvals, versions with diff and restore, triggers), Workflow Templates.
+
 ## [0.15.0] - 2026-11-30: Complete frontend workspace
 ### Added
 - **Every module navigable:** six new pages.

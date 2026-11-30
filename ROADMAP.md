@@ -19,8 +19,8 @@ A release is marked done only when its acceptance criteria are verified (see IMP
 | **v0.13** | AI memory engine | Short/long-term, episodic, semantic memory with user controls | **✅ Complete (verified 2026-11-30)** |
 | **v0.14** | Multi-agent orchestration | Supervisor/planner/verifier agents, human approvals, checkpoints | **✅ Complete (verified 2026-11-30)** |
 | **v0.15** | Complete frontend workspace | All modules navigable, command palette, developer portal, SDKs | **✅ Complete (verified 2026-11-30)** |
-| v0.16 | Visual workflow builder | React Flow editor with typed nodes, versioning, test runs | **Next** |
-| v0.17 | Evaluation & optimization studio | Datasets, Recall@K/MRR/NDCG/faithfulness, A/B configs, approval-gated rollout | Planned |
+| **v0.16** | Visual workflow builder | React Flow editor with typed nodes, versioning, test runs | **✅ Complete (verified 2026-11-30)** |
+| v0.17 | Evaluation & optimization studio | Datasets, Recall@K/MRR/NDCG/faithfulness, A/B configs, approval-gated rollout | **Next** |
 | v0.18 | Enterprise security hardening | OIDC/JWT, RBAC, per-request RLS context, audit, PII redaction, rate limits | Planned |
 | v0.19 | Performance & reliability | OpenTelemetry, Prometheus/Grafana, caching, circuit breakers, load tests | Planned |
 | v1.0 | Production-ready | All gates green; documented backup/restore; security review | Planned |
