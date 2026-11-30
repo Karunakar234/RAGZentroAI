@@ -536,16 +536,39 @@ Monorepo, Next.js / Spring Boot / FastAPI services, PostgreSQL + pgvector, RLS t
 | API key scopes (read-only, per knowledge base) and per-key rate limits | v0.18 |
 | Choosing a stored prompt directly in the chat composer (today: "Ask in chat" from the library, or the API) | v0.16 |
 
-## Overall progress
-15 of 20 releases verified complete (v0.1–v0.15). Counted by releases, not by estimated effort.
+## v0.16: Visual workflow builder (✅ complete, verified 2026-11-30)
+| Area | Item | Status | Evidence |
+|---|---|---|---|
+| Editor | React Flow canvas (`@xyflow/react` 13.0.3) + keyboard-accessible panel; 12 typed nodes (trigger, prompt, retrieve, answer, agent, multi-agent, SQL, MCP tool, condition, approval, transform, output) | ✅ | 5 unit + E2E (desktop + mobile) with axe |
+| Validation | `graph.validate` on save, publish and run: types, settings, handles, one trigger, connected, no cycles, both condition branches, references only to earlier nodes; invalid drafts cannot be published or test-run | ✅ | 56 unit (graph, expressions, cron) + DB integration + E2E |
+| Expressions | Own AST interpreter; whitelisted functions, size limits; no `eval`, attribute access, comprehensions, lambdas | ✅ | unit (escape attempts refused) |
+| Versioning | V16: one draft, immutable published versions (DB trigger), diff, rollback; RLS on all 7 tables + same-org trigger | ✅ | DB integration as `ragz_app` + `checks.sql` 31 |
+| Test runs | Draft runs with step results, per-node timing, tokens and cost; budgets shared by the run (50 steps, 40 model calls, 200k tokens, $0.50, 900 s) | ✅ | unit + DB integration + live CI |
+| Background | Worker claims runs via `claim_workflow_run` (ids only); steps stored before the next node, resume without repeating; stop; approvals for approval nodes, non-read-only MCP tools, agent and multi-agent approvals | ✅ | DB integration (resume, approvals, stop, isolation) + live CI (triage template paused and resumed) |
+| Triggers | Manual/API (SDK regenerated, 112 operations); cron UTC, ≥ 5 min, at most 10 active per workflow; HMAC-SHA256 webhooks with 300 s window and replay table, through the gateway's only public POST | ✅ | unit + DB integration + gateway `WorkflowProxyTest` |
+| Templates | Document Q&A, Research report with agents, Data question with SQL, Triage with approval | ✅ | unit (all validate) + live CI (document-qa 892 ms, triage-approval 1232 ms) |
 
-## Next milestone: v0.16 Visual workflow builder
+**v0.16 acceptance criteria:** 1 ✅ · 2 ✅ (cycles refused; bounded loops not built) · 3 ✅ · 4 ✅ · 5 ✅ · 6 ✅ (per-workflow limit of 10 active triggers; no separate per-org quota) · 7 ✅ · 8 ✅
+
+### Not in v0.16 (tracked, not claimed)
+| Item | Planned |
+|---|---|
+| Bounded loops (iterate over a list) | v0.17 |
+| Per-organization schedule quotas and time zones other than UTC | v0.18 |
+| Timeout for runs waiting on an approval | v0.18 |
+| Choosing a stored prompt directly in the chat composer (moved from v0.16) | v0.17 |
+| Typed request/response models in the SDKs | v0.17 |
+
+## Overall progress
+16 of 20 releases verified complete (v0.1–v0.16). Counted by releases, not by estimated effort.
+
+## Next milestone: v0.17 Evaluation & optimization studio
 Acceptance criteria:
-1. A workflow editor (React Flow, already the planned library; a new dependency justified by the editor) with typed nodes: trigger (manual, schedule, webhook), retrieve, chat/answer, agent, multi-agent, SQL question, MCP tool, prompt template, condition, approval, transform (safe expressions only) and output.
-2. Typed connections validated in code before saving (port types, required inputs, no cycles except bounded loops); invalid graphs cannot be published.
-3. Versioning: drafts, published versions (immutable), diff between versions, roll back; stored under RLS (V16).
-4. Test runs from the editor with sample input, step-by-step results, per-node timing and token/cost usage, under the same shared budgets as v0.14.
-5. Execution in the background: runs continue after the browser disconnects, resume after a restart, stop on demand; side-effect nodes and agent tools still need a stored human approval.
-6. Triggers: manual and API (SDK method), schedules (cron, at most every 5 minutes, per-org limits) and signed webhooks (HMAC, replay window).
-7. Templates: at least 4 working templates (document Q&A, research report with agents, data question with SQL, triage with approval).
-8. Tests: unit (graph validation, expression sandbox, scheduler), DB integration (versions, runs, resume, approvals, isolation), live CI run of a template with a real model, E2E for the editor (keyboard-accessible node operations) with axe.
+1. Evaluation datasets under RLS (V17): questions with expected answers and expected source documents/chunks; import from CSV/JSON, create from conversations, versioned.
+2. Retrieval metrics computed in code: Recall@K, Precision@K, MRR, NDCG@K, hit rate, per question and aggregate.
+3. Answer metrics: faithfulness and answer relevance (LLM-as-judge with a fixed rubric, judge output treated as data), citation correctness and refusal correctness, latency, tokens and cost.
+4. Experiments: run a dataset against 2+ configurations (chunking, retrieval strategy, reranking, model, prompt version, workflow version) in the background under shared budgets; side-by-side comparison with statistical significance for paired metrics.
+5. Optimization: suggested best configuration per knowledge base from experiment results; promotion to default only with a stored human approval, versioned and reversible.
+6. Regression gate: a saved evaluation can run on a schedule or from CI (API/SDK) and fail when metrics drop below thresholds.
+7. Evaluation Studio UI: datasets, experiments, comparisons, per-question drill-down with retrieved chunks and judge reasoning; accessible.
+8. Tests: unit (metrics against hand-computed values), DB integration (isolation, approvals), live CI experiment with a real model, E2E with axe.

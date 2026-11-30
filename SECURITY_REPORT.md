@@ -1,6 +1,20 @@
 # Security Report
 
-_Version 0.15.0 · 2026-11-30_
+_Version 0.16.0 · 2026-11-30_
+
+## v0.16 review (workflows)
+| Threat | Control | Evidence |
+|---|---|---|
+| Code execution through expressions | Own AST interpreter with whitelisted node types and functions; no `eval`, attribute access, lambdas or comprehensions; size and node limits | unit (escape attempts refused) |
+| A published workflow changing under a running schedule | Published versions immutable via DB trigger; runs pin the version | DB integration |
+| Forged or replayed webhooks | HMAC-SHA256 over `timestamp.body` with a per-trigger secret (SecretBox, shown once), 300 s window, replay table; the org in the URL is only a hint until the signature verifies; constant-time compare | unit + DB integration + gateway test |
+| Unauthenticated access beyond webhooks | The gateway permits only `POST /api/v1/hooks/*/*` without a session; everything else needs a principal | gateway `WorkflowProxyTest` |
+| Cross-tenant runs from the background worker | `claim_workflow_run` / `claim_due_workflow_schedules` are `SECURITY DEFINER` and return ids only; execution runs under `Database.tenant(org)`; RLS on all 7 tables + same-org trigger | DB integration + `checks.sql` 31 |
+| Side effects without a human | Approval nodes, non-read-only MCP tools and agent/multi-agent approvals pause for a stored decision with the decider recorded | DB integration + live CI |
+| Runaway runs | Shared budgets (steps, model calls, tokens, cost, time); cron at most every 5 minutes; at most 10 active triggers per workflow | unit + DB integration |
+
+Remaining: no per-organization schedule quota yet; a paused run waits indefinitely for a decision; webhook secrets can be rotated only by deleting and re-creating the trigger.
+
 
 ## v0.15 review (workspace, API keys, prompts, SDKs)
 | Threat | Control | Evidence |

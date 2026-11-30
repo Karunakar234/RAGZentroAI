@@ -1,6 +1,14 @@
 # Performance Report
 
-_Version 0.15.0 · 2026-11-30 · Sandbox: Linux x86_64, 16 vCPU, 7 GB RAM. Loopback, single client, sequential requests; no load testing yet._
+_Version 0.16.0 · 2026-11-30 · Sandbox: Linux x86_64, 16 vCPU, 7 GB RAM. Loopback, single client, sequential requests; no load testing yet._
+
+## v0.16 measurements (workflows, `qwen3:0.6b` + `all-minilm` on the CI CPU runner, one run each)
+| Template | Nodes | Wall time |
+|---|---|---|
+| Document Q&A (retrieve → answer → output) | 4 | 892 ms |
+| Triage with approval (incl. pause, decision and resume) | 6 | 1232 ms |
+
+Single runs, not percentiles. An earlier CI run measured 607 ms and 1156 ms, which shows how much one run varies on a shared runner. Each step adds one row write before the next node starts; this overhead was not measured separately.
 
 ## v0.15 measurements (web, local production build, 30 sequential requests after 3 warm-ups)
 | Page (rendered per request with a CSP nonce) | p50 | p95 |

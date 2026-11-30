@@ -1,26 +1,32 @@
 # Test Results
 
-_Updated: 2026-11-30 (v0.15.0) · Local: Linux sandbox, Python 3.13.18, Node 22.23.5, PostgreSQL 16.15 + pgvector 0.6.0, Google Chrome · CI: GitHub Actions ubuntu-latest, Temurin 21, pgvector/pgvector:pg16, neo4j:5-community, Tesseract + Poppler, Ollama with `qwen3:0.6b` + `all-minilm` + `moondream`; MCP SDK `mcp==2.3.0` (test-only)._
+_Updated: 2026-11-30 (v0.16.0) · Local: Linux sandbox, Python 3.13.18, Node 22.23.5, PostgreSQL 16.15 + pgvector 0.6.0, Google Chrome · CI: GitHub Actions ubuntu-latest, Temurin 21, pgvector/pgvector:pg16, neo4j:5-community, Tesseract + Poppler, Ollama with `qwen3:0.6b` + `all-minilm` + `moondream`; MCP SDK `mcp==2.3.0` (test-only)._
 
-CI run [46429983549](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46429983549) on `feat/v0.15-frontend-workspace` (commit `d1b138d`): **7/7 jobs green**.
+CI run [46449403698](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46449403698) on `feat/v0.16-workflow-builder` (commit `3f70e98`): **7/7 jobs green**.
 
 Earlier runs on this branch failed and were fixed:
-- The gateway's `ApiKeyStore` had two constructors and Spring could not choose one.
-- The first Docker run printed the gateway's OpenAPI document, which became the SDK snapshot.
-- The SDK integration asserted on a document the smoke test had already deleted.
+- `ruff format` and mypy (`no-any-return` in `workflows/api.py`).
+- One Docker run hit a transient 503 from the Ollama registry and was rerun unchanged.
+- The next Docker run printed the gateway's OpenAPI document with the workflow routes, which became the SDK snapshot (112 operations).
 
 | Suite | Where | Discovered | Executed | Passed | Failed | Skipped | Blocked | Coverage |
 |---|---|---|---|---|---|---|---|---|
-| database behavioural checks (as `ragz_app`) | local + CI | 30 | 30 | 30 | 0 | 0 | 0 | n/a |
-| ai-engine (pytest) | local + CI | 529 | 514 | 514 | 0 | 15 (live-model tests, run in the LLM job) | 0 | **92%** lines+branches (91.76%) |
-| ai-engine **live** (real Ollama + PostgreSQL) | CI | 16 | 16 | 16 | 0 | 0 | 0 | n/a |
-| api-gateway (JUnit 5, Flyway V1–V15; API keys against PostgreSQL as `ragz_app`) | CI | 76 | 76 | 76 | 0 | 0 | 0 | JaCoCo artifact (% not read) |
-| web unit (Vitest) | local + CI | 90 | 90 | 90 | 0 | 0 | 0 | not re-measured |
-| web E2E + axe (Playwright, desktop + mobile) | local + CI | 128 | 123 | 123 | 0 | 5 (intentional: 3 desktop-only, 1 desktop-only palette shortcut, 1 mobile-only menu) | 0 | n/a |
+| database behavioural checks (as `ragz_app`) | local + CI | 31 | 31 | 31 | 0 | 0 | 0 | n/a |
+| ai-engine (pytest) | local + CI | 594 | 578 | 578 | 0 | 16 (live-model tests, run in the LLM job) | 0 | **91%** lines+branches (90.62%) |
+| ai-engine **live** (real Ollama + PostgreSQL) | CI | 17 | 17 | 17 | 0 | 0 | 0 | n/a |
+| api-gateway (JUnit 5, Flyway V1–V16) | CI | 78 | 78 | 78 | 0 | 0 | 0 | JaCoCo artifact (% not read) |
+| web unit (Vitest) | local + CI | 95 | 95 | 95 | 0 | 0 | 0 | not re-measured |
+| web E2E + axe (Playwright, desktop + mobile) | local + CI | 132 | 127 | 127 | 0 | 5 (intentional, as in v0.15) | 0 | n/a |
 | SDKs unit (generator 3, TypeScript 6, Python 7) | local + CI | 16 | 16 | 16 | 0 | 0 | 0 | n/a |
 | tutorials | local + CI | 21 | 21 | 21 | 0 | 0 | 0 | n/a |
-| full-stack smoke (Docker Compose), incl. OpenAPI snapshot check, both SDKs against the stack and the CSP header | CI | 25 assertion groups | 25 | 25 | 0 | 0 | 0 | n/a |
-| **Total** | | **931** | **911** | **911** | **0** | **20** | **0** | |
+| full-stack smoke (Docker Compose), incl. OpenAPI snapshot check and both SDKs against the stack | CI | 25 assertion groups | 25 | 25 | 0 | 0 | 0 | n/a |
+| **Total** | | **1009** | **988** | **988** | **0** | **21** | **0** | |
+
+## What the v0.16 workflow tests prove
+- **Graph and expressions (56 unit):** every node type and handle, cycles, unconnected nodes, missing branches and forward references are refused; expression escapes (attributes, dunder names, lambdas, comprehensions, `**`, oversized input) are refused; cron parsing and the 5-minute minimum.
+- **DB integration (8, as `ragz_app`):** published versions cannot be changed (even by a direct `UPDATE`); validation, diff and rollback; background runs of a template; approval nodes and agent side effects wait for a stored decision; runs resume after a crash without repeating steps, respect budgets and stop; schedules fire; webhooks start a run once and a foreign organization in the URL is refused; other organizations cannot see workflows or runs.
+- **Live (real model):** the Document Q&A template answered from a knowledge base (892 ms); the Triage template paused for approval and finished after the decision (1232 ms).
+- **E2E:** create from a template, add, connect and configure nodes from the keyboard panel, publish, test-run with the step view; axe passes on the list, editor and templates pages.
 
 ## What the v0.15 workspace tests prove
 - **Unit, ai-engine (14):**
