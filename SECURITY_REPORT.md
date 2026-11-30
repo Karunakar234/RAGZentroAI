@@ -1,6 +1,21 @@
 # Security Report
 
-_Version 0.16.0 · 2026-11-30_
+_Version 0.17.0 · 2026-11-30_
+
+## v0.17 review (evaluation)
+| Threat | Control | Evidence |
+|---|---|---|
+| Prompt injection through documents or answers into the judge | Question, passages and answer are neutralized and delimited; the rubric says they are data; only strict in-range JSON counts; the judge produces numbers only and cannot change any setting | unit (tag escapes neutralized, out-of-range and non-JSON verdicts refused) |
+| An evaluation silently changing production behaviour | Experiments never write to a knowledge base; only an approved promotion does (stored decision, decider recorded, one pending per knowledge base); previous settings kept and the latest promotion can be rolled back | DB integration |
+| Promotions writing arbitrary columns | Only whitelisted retrieval columns and `answer_defaults`; DB constraints reject inconsistent settings (reported, nothing applied); chat accepts defaults only within the request's own limits | DB integration + unit |
+| Rewriting history to hide a regression | Dataset versions immutable via DB trigger; experiments pin a version | DB integration + `checks.sql` 31 |
+| Cross-tenant access by the background worker | `claim_eval_experiment` / `claim_due_eval_gates` are `SECURITY DEFINER` and return ids only; work runs under `Database.tenant(org)`; RLS on all 6 tables + same-org trigger | DB integration + `checks.sql` 31 |
+| Runaway cost | Shared budgets (pairs, model calls, tokens, cost, time) checked before every pair; cron at most every 5 minutes | DB integration (budget stop) |
+| Side effects from evaluated workflows | Workflow configurations that pause for an approval are stopped, never approved | code review (`runner._workflow_answer`) |
+| Large or malformed imports | 1 MB import limit, 500 questions per version, field length limits, client-safe errors | unit |
+
+Remaining: anyone in the organization can approve a promotion, including its requester (roles arrive in v0.18); judge verdicts from small models are often missing, which the summary reports as fewer judged questions rather than as low scores.
+
 
 ## v0.16 review (workflows)
 | Threat | Control | Evidence |

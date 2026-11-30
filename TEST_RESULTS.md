@@ -1,26 +1,57 @@
 # Test Results
 
-_Updated: 2026-11-30 (v0.16.0) · Local: Linux sandbox, Python 3.13.18, Node 22.23.5, PostgreSQL 16.15 + pgvector 0.6.0, Google Chrome · CI: GitHub Actions ubuntu-latest, Temurin 21, pgvector/pgvector:pg16, neo4j:5-community, Tesseract + Poppler, Ollama with `qwen3:0.6b` + `all-minilm` + `moondream`; MCP SDK `mcp==2.3.0` (test-only)._
+_Updated: 2026-11-30 (v0.17.0) · Local: Linux sandbox, Python 3.13.18, Node 22.23.5, PostgreSQL 16.15 + pgvector 0.6.0, Google Chrome · CI: GitHub Actions ubuntu-latest, Temurin 21, pgvector/pgvector:pg16, neo4j:5-community, Tesseract + Poppler, Ollama with `qwen3:0.6b` + `all-minilm` + `moondream`; MCP SDK `mcp==2.3.0` (test-only)._
 
-CI run [46449403698](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46449403698) on `feat/v0.16-workflow-builder` (commit `3f70e98`): **7/7 jobs green**.
+CI run [46465581541](https://github.com/Karunakar234/RAGZentroAI/actions/runs/46465581541) on `feat/v0.17-evaluation-studio` (commit `f662fbf`): **7/7 jobs green**.
 
-Earlier runs on this branch failed and were fixed:
-- `ruff format` and mypy (`no-any-return` in `workflows/api.py`).
-- One Docker run hit a transient 503 from the Ollama registry and was rerun unchanged.
-- The next Docker run printed the gateway's OpenAPI document with the workflow routes, which became the SDK snapshot (112 operations).
+Earlier runs on this branch:
+- The first Docker run printed the gateway's OpenAPI document with the evaluation routes, which became the SDK snapshot (134 operations).
+- The first live run showed a suggestion that called a tie "best" and was not promotable when the knowledge base came from the dataset; both were fixed and covered by a unit test.
+
+One E2E test from v0.15 (`workspace.spec.ts` prompt library, mobile) timed out once and passed on its automatic retry. Playwright reports it as flaky; it is counted as passed below and was not changed in this release.
 
 | Suite | Where | Discovered | Executed | Passed | Failed | Skipped | Blocked | Coverage |
 |---|---|---|---|---|---|---|---|---|
-| database behavioural checks (as `ragz_app`) | local + CI | 31 | 31 | 31 | 0 | 0 | 0 | n/a |
-| ai-engine (pytest) | local + CI | 594 | 578 | 578 | 0 | 16 (live-model tests, run in the LLM job) | 0 | **91%** lines+branches (90.62%) |
-| ai-engine **live** (real Ollama + PostgreSQL) | CI | 17 | 17 | 17 | 0 | 0 | 0 | n/a |
-| api-gateway (JUnit 5, Flyway V1–V16) | CI | 78 | 78 | 78 | 0 | 0 | 0 | JaCoCo artifact (% not read) |
-| web unit (Vitest) | local + CI | 95 | 95 | 95 | 0 | 0 | 0 | not re-measured |
-| web E2E + axe (Playwright, desktop + mobile) | local + CI | 132 | 127 | 127 | 0 | 5 (intentional, as in v0.15) | 0 | n/a |
+| database behavioural checks (as `ragz_app`) | local + CI | 32 | 32 | 32 | 0 | 0 | 0 | n/a |
+| ai-engine (pytest) | local + CI | 614 | 597 | 597 | 0 | 17 (live-model tests, run in the LLM job) | 0 | **90%** lines+branches (90.17%) |
+| ai-engine **live** (real Ollama + PostgreSQL) | CI | 18 | 18 | 18 | 0 | 0 | 0 | n/a |
+| api-gateway (JUnit 5, Flyway V1–V17) | CI | 79 | 79 | 79 | 0 | 0 | 0 | JaCoCo artifact (% not read) |
+| web unit (Vitest) | local + CI | 98 | 98 | 98 | 0 | 0 | 0 | not re-measured |
+| web E2E + axe (Playwright, desktop + mobile) | local + CI | 136 | 131 | 131 (1 on retry) | 0 | 5 (intentional, as in v0.15) | 0 | n/a |
 | SDKs unit (generator 3, TypeScript 6, Python 7) | local + CI | 16 | 16 | 16 | 0 | 0 | 0 | n/a |
 | tutorials | local + CI | 21 | 21 | 21 | 0 | 0 | 0 | n/a |
 | full-stack smoke (Docker Compose), incl. OpenAPI snapshot check and both SDKs against the stack | CI | 25 assertion groups | 25 | 25 | 0 | 0 | 0 | n/a |
-| **Total** | | **1009** | **988** | **988** | **0** | **21** | **0** | |
+| **Total** | | **1039** | **1017** | **1017** | **0** | **22** | **0** | |
+
+## What the v0.17 evaluation tests prove
+- **Metrics (13 unit):**
+  - Recall@K, Precision@K, MRR, NDCG@K and hit rate match hand-computed values; metrics without labels are missing, not 0.
+  - Answer F1, citation and refusal correctness.
+  - The permutation test is exact (2/16 for four equal gains) and reproducible above 16 questions.
+  - Comparisons respect each metric's direction; gate failures, judge parsing and neutralization, CSV/JSON imports and their errors, cases from conversations, configuration validation, suggestions (significant, not significant, tie, baseline wins), promotable settings, chat defaults.
+- **DB integration (6, as `ragz_app`):**
+  - Dataset versions cannot be changed, even by a direct `UPDATE`.
+  - Imports, and cases from a real conversation.
+  - A two-configuration experiment with a judge stores 4 results with passages and verdicts and keeps no conversations; comparisons exist.
+  - Promotions:
+    - pending until approved, one pending per knowledge base;
+    - approval applies the strategy and `answer_defaults` and records the decider;
+    - rollback restores the previous settings; denial changes nothing;
+    - chat uses the defaults only when the request does not set k or min score.
+  - Experiments resume without repeating stored pairs, stop, and stop at the budget.
+  - Invalid configurations are refused.
+  - Gates pass and fail by threshold, on demand and on schedule.
+  - A workflow configuration runs a published version.
+  - Other organizations see nothing.
+- **Live (real model):**
+  - `qwen3:0.6b` + `all-minilm`, 4 questions × 2 configurations (vector k=2, hybrid k=4), judged by the same model.
+  - Every pair was measured: NDCG@K 0.871, MRR 1.0, hit rate 1.0 for both; Precision@K 0.5 vs 0.25; refusal correctness 0.5.
+  - The judge returned a valid verdict for 2 of 8 pairs.
+  - Suggestion: the hybrid configuration ties on quality and is faster.
+- **E2E:**
+  - Import a dataset, run an experiment (exact request payload), read the best-marked results and comparisons, request a promotion, drill into each question.
+  - Gates with threshold validation; approve and roll back a promotion; dataset versions.
+  - axe passes on all three pages.
 
 ## What the v0.16 workflow tests prove
 - **Graph and expressions (56 unit):** every node type and handle, cycles, unconnected nodes, missing branches and forward references are refused; expression escapes (attributes, dunder names, lambdas, comprehensions, `**`, oversized input) are refused; cron parsing and the 5-minute minimum.

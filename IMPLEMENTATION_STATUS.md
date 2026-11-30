@@ -559,16 +559,38 @@ Monorepo, Next.js / Spring Boot / FastAPI services, PostgreSQL + pgvector, RLS t
 | Choosing a stored prompt directly in the chat composer (moved from v0.16) | v0.17 |
 | Typed request/response models in the SDKs | v0.17 |
 
-## Overall progress
-16 of 20 releases verified complete (v0.1–v0.16). Counted by releases, not by estimated effort.
+## v0.17: Evaluation & optimization studio (✅ complete, verified 2026-11-30)
+| Area | Item | Status | Evidence |
+|---|---|---|---|
+| Datasets | V17 under RLS (6 tables + same-org trigger); cases with expected answer, sources, evidence, should-decline; JSON, CSV/JSON import, from conversations; immutable versions (DB trigger) | ✅ | 13 unit + 6 DB integration + `checks.sql` 31 + E2E |
+| Retrieval metrics | Recall@K, Precision@K, MRR, NDCG@K, hit rate in code; missing (not 0) without labels | ✅ | unit (hand-computed values) + live CI |
+| Answer metrics | LLM judge (faithfulness, relevance; fixed rubric; neutralized inputs; strict parsing), answer F1, citation and refusal correctness, latency, tokens, cost | ✅ | unit + DB integration (scripted judge) + live CI (real judge, 2 of 8 verdicts parsed from `qwen3:0.6b`) |
+| Experiments | 1–4 configurations (RAG settings, prompt version, workflow version; chunking via knowledge bases), background worker, resume without repeating, stop, shared budgets; paired permutation tests vs the baseline | ✅ | unit + DB integration (resume, stop, budgets, workflow configuration) + live CI |
+| Optimization | Suggestion on the primary metric (flags non-significant differences and ties); promotion only after a stored approval (retrieval strategy + `answer_defaults` k/min score used by chat), previous settings kept, rollback of the latest | ✅ | unit + DB integration (approve, deny, rollback, conflict, chat uses defaults) |
+| Regression gates | Dataset + configuration + thresholds; on demand (API/SDK, 134 operations) or cron (UTC, ≥ 5 min) via `claim_due_eval_gates`; verdict with every failing metric | ✅ | DB integration + gateway `EvaluationProxyTest` |
+| Studio UI | Evaluation Studio, experiment page (metrics with best marked, comparisons with p-values, suggestion, promotion request, per-question drill-down with passages and judge reasons), dataset page | ✅ | 3 unit + E2E (desktop + mobile) with axe |
 
-## Next milestone: v0.17 Evaluation & optimization studio
+**v0.17 acceptance criteria:** 1 ✅ · 2 ✅ · 3 ✅ (a small model often fails the judge's JSON format; those questions have no judge score) · 4 ✅ (chunking compared across knowledge bases, not by re-chunking inside an experiment) · 5 ✅ (promotions change retrieval strategy, k and min score; model and prompt stay per request) · 6 ✅ · 7 ✅ · 8 ✅
+
+### Not in v0.17 (tracked, not claimed)
+| Item | Planned |
+|---|---|
+| Re-chunking a copy of a knowledge base inside an experiment | v0.19 |
+| Separation of duties for promotions (requester cannot approve) and role checks | v0.18 |
+| Bounded loops in workflows (moved from v0.16) | v0.19 |
+| Choosing a stored prompt directly in the chat composer (moved from v0.16) | v0.19 |
+| Typed request/response models in the SDKs | v0.19 |
+
+## Overall progress
+17 of 20 releases verified complete (v0.1–v0.17). Counted by releases, not by estimated effort.
+
+## Next milestone: v0.18 Enterprise security hardening
 Acceptance criteria:
-1. Evaluation datasets under RLS (V17): questions with expected answers and expected source documents/chunks; import from CSV/JSON, create from conversations, versioned.
-2. Retrieval metrics computed in code: Recall@K, Precision@K, MRR, NDCG@K, hit rate, per question and aggregate.
-3. Answer metrics: faithfulness and answer relevance (LLM-as-judge with a fixed rubric, judge output treated as data), citation correctness and refusal correctness, latency, tokens and cost.
-4. Experiments: run a dataset against 2+ configurations (chunking, retrieval strategy, reranking, model, prompt version, workflow version) in the background under shared budgets; side-by-side comparison with statistical significance for paired metrics.
-5. Optimization: suggested best configuration per knowledge base from experiment results; promotion to default only with a stored human approval, versioned and reversible.
-6. Regression gate: a saved evaluation can run on a schedule or from CI (API/SDK) and fail when metrics drop below thresholds.
-7. Evaluation Studio UI: datasets, experiments, comparisons, per-question drill-down with retrieved chunks and judge reasoning; accessible.
-8. Tests: unit (metrics against hand-computed values), DB integration (isolation, approvals), live CI experiment with a real model, E2E with axe.
+1. Authentication: OIDC/JWT sign-in for the web app (any standards-compliant provider; a local development provider for tests) alongside organization API keys; sessions with secure cookies and CSRF protection.
+2. RBAC: owner, admin, editor, viewer roles plus API-key scopes (read-only, per knowledge base); enforced in the gateway and in code paths that change data, with separation of duties for approvals (agent actions, workflow approvals, evaluation promotions).
+3. Per-request RLS context derived only from the authenticated principal; a database check that every tenant table has forced RLS.
+4. Audit log for security-relevant actions (sign-in, key and role changes, approvals, promotions, deletions, exports), append-only, searchable and exportable.
+5. PII detection and redaction options for ingestion and logs; secrets never logged (verified by tests).
+6. Rate limits and quotas per organization and per key (requests, model spend, concurrent runs), with clear 429 responses.
+7. Security headers, dependency and container scanning in CI; a written threat model and updated SECURITY_REPORT.
+8. Tests: unit, DB integration (roles, isolation, audit), gateway integration (JWT, scopes, rate limits), E2E sign-in and role-restricted UI with axe.

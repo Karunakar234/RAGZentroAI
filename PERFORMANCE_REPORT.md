@@ -1,6 +1,13 @@
 # Performance Report
 
-_Version 0.16.0 · 2026-11-30 · Sandbox: Linux x86_64, 16 vCPU, 7 GB RAM. Loopback, single client, sequential requests; no load testing yet._
+_Version 0.17.0 · 2026-11-30 · Sandbox: Linux x86_64, 16 vCPU, 7 GB RAM. Loopback, single client, sequential requests; no load testing yet._
+
+## v0.17 measurements (evaluation, `qwen3:0.6b` + `all-minilm` on the CI CPU runner, one experiment)
+| Experiment | Pairs | Wall time | Mean latency per answer |
+|---|---|---|---|
+| 4 questions × 2 configurations, judged by the same model | 8 | 5.5 s | vector k=2: 531.5 ms · hybrid k=4: 339.0 ms |
+
+These are single runs, not percentiles. The previous CI run of the same test measured 7.9 s, with 784.0 ms and 449.5 ms per answer. Wall time includes the judge calls. Each pair adds one result row; this was not measured separately. The permutation test enumerates at most 2^16 sign patterns per metric (exact up to 16 questions); above that it uses 20,000 seeded rounds. Its cost was not benchmarked separately.
 
 ## v0.16 measurements (workflows, `qwen3:0.6b` + `all-minilm` on the CI CPU runner, one run each)
 | Template | Nodes | Wall time |
