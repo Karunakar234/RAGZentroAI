@@ -303,7 +303,7 @@ export async function getJson<T>(url: string): Promise<T> {
   return (await res.json()) as T;
 }
 
-export async function send(url: string, method: "POST" | "PATCH" | "DELETE", body?: unknown): Promise<Response> {
+export async function send(url: string, method: "POST" | "PATCH" | "PUT" | "DELETE", body?: unknown): Promise<Response> {
   const res = await fetch(url, {
     method,
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },

@@ -26,7 +26,7 @@ function problem(status: number, title: string, detail: string, correlationId: s
 }
 
 export interface ProxyOptions {
-  method?: "GET" | "POST" | "PATCH" | "DELETE";
+  method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
   /** Body forwarded as JSON (already-serialized). */
   body?: string;
   /** Raw bytes forwarded as application/octet-stream (document uploads). */

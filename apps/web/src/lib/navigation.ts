@@ -42,7 +42,7 @@ export const NAVIGATION: NavGroup[] = [
     item("Workflow Builder", "/workflows", Workflow, "v0.16"),
     item("Workflow Templates", "/workflow-templates", FolderKanban, "v0.16"),
     item("Prompt Library", "/prompts", BookOpen, "v0.15"),
-    item("Memory", "/memory", Brain, "v0.13"),
+    item("Memory", "/memory", Brain, "v0.13", true),
   ] },
   { title: "Models & Integrations", items: [
     item("Models & Providers", "/providers", Cable, "v0.2", true),
@@ -71,4 +71,4 @@ export const RELEASES = [
   "v0.11", "v0.12", "v0.13", "v0.14", "v0.15", "v0.16", "v0.17", "v0.18", "v0.19", "v1.0",
 ] as const;
 
-export const CURRENT_RELEASE = "v0.12";
+export const CURRENT_RELEASE = "v0.13";

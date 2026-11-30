@@ -261,3 +261,22 @@ test("a query result is cited with its SQL and links to the Database Explorer", 
   await expect(page.getByRole("cell", { name: "west" }).first()).toBeVisible();
   await expect(page.getByRole("link", { name: "Open in Database Explorer" }).first()).toHaveAttribute("href", `/databases?kb=${KB_ID}`);
 });
+
+test("an answer shows which memories about the user it used", async ({ page }) => {
+  await mockApi(page);
+  await page.route(`**/api/knowledge-bases/${KB_ID}/chat`, (r) => r.fulfill({
+    headers: { "Content-Type": "text/event-stream" },
+    body: sse([
+      ["retrieval", { conversation_id: CONV_ID, user_message_id: "u1", standalone_query: "q", sources: [SOURCE] }],
+      ["start", { model: "ollama/qwen3:8b", provider: "ollama", attempts: [] }],
+      ["delta", { content: "Os reembolsos levam trinta dias [S1]." }],
+      ["done", { status: "complete", citations: [{ ...SOURCE, cited: true }], message_id: "m1", model_called: true,
+        memories_used: [{ ref: "M1", id: "m-1", kind: "fact", category: "preference", content: "User prefers answers in Portuguese" }] }],
+    ]),
+  }));
+  await page.goto("/chat");
+  await page.getByLabel("Question", { exact: true }).fill("Refund window?");
+  await page.getByRole("button", { name: "Send question" }).click();
+  await page.locator("summary", { hasText: "Used 1 memory about you" }).click({ position: { x: 4, y: 4 } });
+  await expect(page.getByRole("list", { name: "Memories used" })).toContainText("User prefers answers in Portuguese");
+});

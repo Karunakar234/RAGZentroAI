@@ -124,7 +124,7 @@ class AgentProxyTest {
         assertThat(LAST.get("uri")).isEqualTo("/v1/knowledge-bases/" + KB + "/agent-runs");
         assertThat(LAST.get("body")).isEqualTo(body);
         assertThat(LAST.get("h:x-organization-id")).isEqualTo("00000000-0000-0000-0000-000000000001");
-        assertThat(LAST).doesNotContainKey("h:x-actor");  // a client cannot claim an actor
+        assertThat(LAST.get("h:x-actor")).isEqualTo("api-key");  // the principal, never the client's "admin"
         assertThat(LAST).doesNotContainKey("h:authorization");
     }
 

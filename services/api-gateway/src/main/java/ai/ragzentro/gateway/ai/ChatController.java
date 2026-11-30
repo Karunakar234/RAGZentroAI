@@ -38,8 +38,9 @@ public class ChatController {
     public void chat(@AuthenticationPrincipal TenantPrincipal principal, @PathVariable("id") String id,
                      HttpServletRequest request, HttpServletResponse response) throws IOException {
         UUID kb = KnowledgeController.uuid(id, "Knowledge base id");
-        proxy.forward("POST", "/v1/knowledge-bases/" + kb + "/chat", AiController.readJsonBody(request),
-            principal.organizationId(), response);
+        // the principal names the user whose memories are used and written (v0.13)
+        proxy.forwardAs("POST", "/v1/knowledge-bases/" + kb + "/chat", AiController.readJsonBody(request),
+            principal.organizationId(), principal.credential(), response);
     }
 
     @GetMapping("/conversations")

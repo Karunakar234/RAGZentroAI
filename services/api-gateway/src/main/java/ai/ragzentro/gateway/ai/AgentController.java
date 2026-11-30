@@ -42,8 +42,9 @@ public class AgentController {
     public void start(@AuthenticationPrincipal TenantPrincipal principal, @PathVariable("id") String id,
                       HttpServletRequest request, HttpServletResponse response) throws IOException {
         UUID kb = KnowledgeController.uuid(id, "Knowledge base id");
-        proxy.forward("POST", "/v1/knowledge-bases/" + kb + "/agent-runs", AiController.readJsonBody(request),
-            principal.organizationId(), response);
+        // the principal names the user whose memories are used and written (v0.13)
+        proxy.forwardAs("POST", "/v1/knowledge-bases/" + kb + "/agent-runs", AiController.readJsonBody(request),
+            principal.organizationId(), principal.credential(), response);
     }
 
     @GetMapping("/agent-runs")

@@ -9,6 +9,7 @@ import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 
 
 import { TableView } from "@/components/document-explorer";
 import { SqlBlock } from "@/components/sql-block";
+import type { UsedMemory } from "@/lib/memory";
 import { fetchKnowledgeBases, fieldClass } from "@/components/knowledge-bases";
 import { fetchModels } from "@/components/playground";
 import { Badge } from "@/components/ui/badge";
@@ -132,7 +133,8 @@ export function ChatWorkspace() {
         } else if (ev.event === "done") {
           const cited = new Set(((data.citations as Citation[] | undefined) ?? []).map((c) => c.source));
           update(key, (t) => ({ status: data.status as Turn["status"], sources: t.sources.map((s) => ({ ...s, cited: cited.has(s.source) })),
-            verification: (data.verification as Verification | null | undefined) ?? null, usedWeb: Boolean(data.used_web) }));
+            verification: (data.verification as Verification | null | undefined) ?? null, usedWeb: Boolean(data.used_web),
+            memories: (data.memories_used as UsedMemory[] | undefined) ?? [] }));
         } else if (ev.event === "error") {
           update(key, { status: "error", error: describeError(String(data.code ?? "provider_error")) });
         }
@@ -333,6 +335,12 @@ function TurnAnswer({ turn, kbId, selected, onSelect }: {
       )}
       {turn.standaloneQuery && turn.standaloneQuery !== turn.question && (
         <p className="mt-2 text-[11px] text-muted">Searched for: “{turn.standaloneQuery}”</p>
+      )}
+      {turn.memories && turn.memories.length > 0 && (
+        <details className="mt-2 text-[11px] text-muted">
+          <summary>Used {turn.memories.length} {turn.memories.length === 1 ? "memory" : "memories"} about you (<Link className="text-accent underline" href="/memory">manage</Link>)</summary>
+          <ul className="mt-1 list-disc pl-5" aria-label="Memories used">{turn.memories.map((m) => <li key={m.id}>{m.content}</li>)}</ul>
+        </details>
       )}
       {turn.usedWeb && (
         <p className="mt-2 rounded-lg bg-warn/10 px-2 py-1 text-[11px] text-warn">This answer uses web search results, not your documents.</p>

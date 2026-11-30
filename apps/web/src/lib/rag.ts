@@ -147,6 +147,8 @@ export interface Turn {
   corrective?: CorrectiveTrace | null;
   verification?: Verification | null;
   usedWeb?: boolean;
+  /** v0.13: memories about the user that were added to the prompt. */
+  memories?: { ref: string; id: string; kind: string; category: string; content: string }[];
 }
 
 export type Segment = { kind: "text"; text: string } | { kind: "cite"; id: string };
