@@ -1,0 +1,6 @@
+Metadata-Version: 2.4
+Name: ragzentro
+Version: 0.15.0
+Summary: Python SDK for the RAGZentro AI API (generated from the gateway's OpenAPI document).
+License-Expression: Apache-2.0
+Requires-Python: >=3.10

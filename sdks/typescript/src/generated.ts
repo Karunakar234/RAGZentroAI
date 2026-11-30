@@ -128,6 +128,52 @@ export function operations(r: Requester) {
       /** GET /api/v1/health — Platform health */
       health: () => r.request("GET", `/api/v1/health`),
     },
+    workflows: {
+      /** POST /api/v1/hooks/{organizationId}/{triggerId} — Webhook trigger (public). Headers: X-Ragz-Timestamp (unix seconds, within 5 minutes) and X-Ragz-Signature: sha256=<hex HMAC-SHA256(secret, timestamp + "." + body)>. Body: a JSON object (the run input) */
+      hook: (organizationId: string, triggerId: string, body?: unknown) => r.request("POST", `/api/v1/hooks/${encodeURIComponent(organizationId)}/${encodeURIComponent(triggerId)}`, { body }),
+      /** GET /api/v1/workflow-runs — Recent runs, optionally of one workflow */
+      runs: (query?: { "limit"?: string | number | boolean; "workflow_id"?: string | number | boolean }) => r.request("GET", `/api/v1/workflow-runs`, { query }),
+      /** GET /api/v1/workflow-runs/{id} — A run with its graph, every node's step (status, output, usage, timing) and approvals */
+      getRun: (id: string) => r.request("GET", `/api/v1/workflow-runs/${encodeURIComponent(id)}`),
+      /** POST /api/v1/workflow-runs/{id}/approvals/{approvalId} — Approve or deny a paused node ({"approve": true|false}); the run then continues in the background */
+      decide: (id: string, approvalId: string, body?: unknown) => r.request("POST", `/api/v1/workflow-runs/${encodeURIComponent(id)}/approvals/${encodeURIComponent(approvalId)}`, { body }),
+      /** POST /api/v1/workflow-runs/{id}/stop — Stop a run before its next node */
+      stop: (id: string, body?: unknown) => r.request("POST", `/api/v1/workflow-runs/${encodeURIComponent(id)}/stop`, { body }),
+      /** GET /api/v1/workflow-templates — Ready-made workflows (document Q&A, research report, data question, triage with approval) */
+      templates: () => r.request("GET", `/api/v1/workflow-templates`),
+      /** PATCH /api/v1/workflow-triggers/{id} — Turn a trigger on or off ({"enabled": bool}) */
+      setTrigger: (id: string, body?: unknown) => r.request("PATCH", `/api/v1/workflow-triggers/${encodeURIComponent(id)}`, { body }),
+      /** DELETE /api/v1/workflow-triggers/{id} — Delete a trigger */
+      deleteTrigger: (id: string) => r.request("DELETE", `/api/v1/workflow-triggers/${encodeURIComponent(id)}`),
+      /** GET /api/v1/workflows — List workflows with their latest published version and last run status */
+      list: () => r.request("GET", `/api/v1/workflows`),
+      /** POST /api/v1/workflows — Create a workflow (empty, from a graph, or from a template with a knowledge base and model) */
+      create: (body?: unknown) => r.request("POST", `/api/v1/workflows`, { body }),
+      /** GET /api/v1/workflows/{id} — A workflow with its draft, validation problems, versions and triggers */
+      get: (id: string) => r.request("GET", `/api/v1/workflows/${encodeURIComponent(id)}`),
+      /** PATCH /api/v1/workflows/{id} — Rename a workflow or change its description */
+      update: (id: string, body?: unknown) => r.request("PATCH", `/api/v1/workflows/${encodeURIComponent(id)}`, { body }),
+      /** DELETE /api/v1/workflows/{id} — Delete a workflow with its versions, runs and triggers */
+      delete: (id: string) => r.request("DELETE", `/api/v1/workflows/${encodeURIComponent(id)}`),
+      /** GET /api/v1/workflows/{id}/diff — What changed between two versions (nodes and connections) */
+      diff: (id: string, query?: { "from"?: string | number | boolean; "to"?: string | number | boolean }) => r.request("GET", `/api/v1/workflows/${encodeURIComponent(id)}/diff`, { query }),
+      /** PUT /api/v1/workflows/{id}/draft — Save the draft graph (problems are returned; only a valid draft can be published) */
+      saveDraft: (id: string, body?: unknown) => r.request("PUT", `/api/v1/workflows/${encodeURIComponent(id)}/draft`, { body }),
+      /** POST /api/v1/workflows/{id}/publish — Publish the draft as an immutable version ({"note": ...}) */
+      publish: (id: string, body?: unknown) => r.request("POST", `/api/v1/workflows/${encodeURIComponent(id)}/publish`, { body }),
+      /** POST /api/v1/workflows/{id}/rollback — Copy an earlier version into the draft ({"version": n}) */
+      rollback: (id: string, body?: unknown) => r.request("POST", `/api/v1/workflows/${encodeURIComponent(id)}/rollback`, { body }),
+      /** POST /api/v1/workflows/{id}/runs — Start a run in the background ({"input", "budgets", "test": true runs the draft}); poll GET /workflow-runs/{id} */
+      run: (id: string, body?: unknown) => r.request("POST", `/api/v1/workflows/${encodeURIComponent(id)}/runs`, { body }),
+      /** GET /api/v1/workflows/{id}/triggers — Schedules and webhooks of a workflow (webhook secrets are never listed) */
+      triggers: (id: string) => r.request("GET", `/api/v1/workflows/${encodeURIComponent(id)}/triggers`),
+      /** POST /api/v1/workflows/{id}/triggers — Add a schedule ({"kind": "schedule", "cron": "0 9 * * 1-5"}, UTC, at most every 5 minutes) or a webhook ({"kind": "webhook"}; the signing secret is returned once) */
+      addTrigger: (id: string, body?: unknown) => r.request("POST", `/api/v1/workflows/${encodeURIComponent(id)}/triggers`, { body }),
+      /** POST /api/v1/workflows/{id}/validate — Check a graph without saving it ({"graph": ...}); returns every problem by node */
+      validate: (id: string, body?: unknown) => r.request("POST", `/api/v1/workflows/${encodeURIComponent(id)}/validate`, { body }),
+      /** GET /api/v1/workflows/{id}/versions/{version} — One version with its graph */
+      version: (id: string, version: string) => r.request("GET", `/api/v1/workflows/${encodeURIComponent(id)}/versions/${encodeURIComponent(version)}`),
+    },
     knowledgeGraph: {
       /** GET /api/v1/knowledge-bases/{id}/graph — Graph size: entities, relations, topic summaries and per-document extraction status */
       stats: (id: string) => r.request("GET", `/api/v1/knowledge-bases/${encodeURIComponent(id)}/graph`),
@@ -213,4 +259,4 @@ export function operations(r: Requester) {
   };
 }
 
-export const OPERATION_COUNT = 90;
+export const OPERATION_COUNT = 112;

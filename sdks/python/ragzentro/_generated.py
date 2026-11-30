@@ -260,6 +260,99 @@ class _System:
         return self._c.request("GET", f"/api/v1/health")
 
 
+class _Workflows:
+    def __init__(self, client: Any) -> None:
+        self._c = client
+
+    def hook(self, organization_id: str, trigger_id: str, body: Any = None) -> Any:
+        """POST /api/v1/hooks/{organizationId}/{triggerId} — Webhook trigger (public). Headers: X-Ragz-Timestamp (unix seconds, within 5 minutes) and X-Ragz-Signature: sha256=<hex HMAC-SHA256(secret, timestamp + "." + body)>. Body: a JSON object (the run input)"""
+        return self._c.request("POST", f"/api/v1/hooks/{quote(organization_id, safe='')}/{quote(trigger_id, safe='')}", body=body)
+
+    def runs(self, query: dict[str, Any] | None = None) -> Any:
+        """GET /api/v1/workflow-runs — Recent runs, optionally of one workflow"""
+        return self._c.request("GET", f"/api/v1/workflow-runs", query=query)
+
+    def get_run(self, id: str) -> Any:
+        """GET /api/v1/workflow-runs/{id} — A run with its graph, every node's step (status, output, usage, timing) and approvals"""
+        return self._c.request("GET", f"/api/v1/workflow-runs/{quote(id, safe='')}")
+
+    def decide(self, id: str, approval_id: str, body: Any = None) -> Any:
+        """POST /api/v1/workflow-runs/{id}/approvals/{approvalId} — Approve or deny a paused node ({"approve": true|false}); the run then continues in the background"""
+        return self._c.request("POST", f"/api/v1/workflow-runs/{quote(id, safe='')}/approvals/{quote(approval_id, safe='')}", body=body)
+
+    def stop(self, id: str, body: Any = None) -> Any:
+        """POST /api/v1/workflow-runs/{id}/stop — Stop a run before its next node"""
+        return self._c.request("POST", f"/api/v1/workflow-runs/{quote(id, safe='')}/stop", body=body)
+
+    def templates(self) -> Any:
+        """GET /api/v1/workflow-templates — Ready-made workflows (document Q&A, research report, data question, triage with approval)"""
+        return self._c.request("GET", f"/api/v1/workflow-templates")
+
+    def set_trigger(self, id: str, body: Any = None) -> Any:
+        """PATCH /api/v1/workflow-triggers/{id} — Turn a trigger on or off ({"enabled": bool})"""
+        return self._c.request("PATCH", f"/api/v1/workflow-triggers/{quote(id, safe='')}", body=body)
+
+    def delete_trigger(self, id: str) -> Any:
+        """DELETE /api/v1/workflow-triggers/{id} — Delete a trigger"""
+        return self._c.request("DELETE", f"/api/v1/workflow-triggers/{quote(id, safe='')}")
+
+    def list(self) -> Any:
+        """GET /api/v1/workflows — List workflows with their latest published version and last run status"""
+        return self._c.request("GET", f"/api/v1/workflows")
+
+    def create(self, body: Any = None) -> Any:
+        """POST /api/v1/workflows — Create a workflow (empty, from a graph, or from a template with a knowledge base and model)"""
+        return self._c.request("POST", f"/api/v1/workflows", body=body)
+
+    def get(self, id: str) -> Any:
+        """GET /api/v1/workflows/{id} — A workflow with its draft, validation problems, versions and triggers"""
+        return self._c.request("GET", f"/api/v1/workflows/{quote(id, safe='')}")
+
+    def update(self, id: str, body: Any = None) -> Any:
+        """PATCH /api/v1/workflows/{id} — Rename a workflow or change its description"""
+        return self._c.request("PATCH", f"/api/v1/workflows/{quote(id, safe='')}", body=body)
+
+    def delete(self, id: str) -> Any:
+        """DELETE /api/v1/workflows/{id} — Delete a workflow with its versions, runs and triggers"""
+        return self._c.request("DELETE", f"/api/v1/workflows/{quote(id, safe='')}")
+
+    def diff(self, id: str, query: dict[str, Any] | None = None) -> Any:
+        """GET /api/v1/workflows/{id}/diff — What changed between two versions (nodes and connections)"""
+        return self._c.request("GET", f"/api/v1/workflows/{quote(id, safe='')}/diff", query=query)
+
+    def save_draft(self, id: str, body: Any = None) -> Any:
+        """PUT /api/v1/workflows/{id}/draft — Save the draft graph (problems are returned; only a valid draft can be published)"""
+        return self._c.request("PUT", f"/api/v1/workflows/{quote(id, safe='')}/draft", body=body)
+
+    def publish(self, id: str, body: Any = None) -> Any:
+        """POST /api/v1/workflows/{id}/publish — Publish the draft as an immutable version ({"note": ...})"""
+        return self._c.request("POST", f"/api/v1/workflows/{quote(id, safe='')}/publish", body=body)
+
+    def rollback(self, id: str, body: Any = None) -> Any:
+        """POST /api/v1/workflows/{id}/rollback — Copy an earlier version into the draft ({"version": n})"""
+        return self._c.request("POST", f"/api/v1/workflows/{quote(id, safe='')}/rollback", body=body)
+
+    def run(self, id: str, body: Any = None) -> Any:
+        """POST /api/v1/workflows/{id}/runs — Start a run in the background ({"input", "budgets", "test": true runs the draft}); poll GET /workflow-runs/{id}"""
+        return self._c.request("POST", f"/api/v1/workflows/{quote(id, safe='')}/runs", body=body)
+
+    def triggers(self, id: str) -> Any:
+        """GET /api/v1/workflows/{id}/triggers — Schedules and webhooks of a workflow (webhook secrets are never listed)"""
+        return self._c.request("GET", f"/api/v1/workflows/{quote(id, safe='')}/triggers")
+
+    def add_trigger(self, id: str, body: Any = None) -> Any:
+        """POST /api/v1/workflows/{id}/triggers — Add a schedule ({"kind": "schedule", "cron": "0 9 * * 1-5"}, UTC, at most every 5 minutes) or a webhook ({"kind": "webhook"}; the signing secret is returned once)"""
+        return self._c.request("POST", f"/api/v1/workflows/{quote(id, safe='')}/triggers", body=body)
+
+    def validate(self, id: str, body: Any = None) -> Any:
+        """POST /api/v1/workflows/{id}/validate — Check a graph without saving it ({"graph": ...}); returns every problem by node"""
+        return self._c.request("POST", f"/api/v1/workflows/{quote(id, safe='')}/validate", body=body)
+
+    def version(self, id: str, version: str) -> Any:
+        """GET /api/v1/workflows/{id}/versions/{version} — One version with its graph"""
+        return self._c.request("GET", f"/api/v1/workflows/{quote(id, safe='')}/versions/{quote(version, safe='')}")
+
+
 class _KnowledgeGraph:
     def __init__(self, client: Any) -> None:
         self._c = client
@@ -438,6 +531,7 @@ def attach(client: Any) -> None:
     client.structured_data = _StructuredData(client)
     client.knowledge = _Knowledge(client)
     client.system = _System(client)
+    client.workflows = _Workflows(client)
     client.knowledge_graph = _KnowledgeGraph(client)
     client.multi_agent = _MultiAgent(client)
     client.mcp = _Mcp(client)
@@ -445,4 +539,4 @@ def attach(client: Any) -> None:
     client.prompts = _Prompts(client)
 
 
-OPERATION_COUNT = 90
+OPERATION_COUNT = 112

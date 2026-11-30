@@ -81,7 +81,7 @@
   "paths": {
     "/api/v1/agent-runs": {
       "get": {
-        "operationId": "list_9",
+        "operationId": "list_10",
         "parameters": [
           {
             "in": "query",
@@ -115,7 +115,7 @@
     },
     "/api/v1/agent-runs/{id}": {
       "delete": {
-        "operationId": "delete_7",
+        "operationId": "delete_8",
         "parameters": [
           {
             "in": "path",
@@ -137,7 +137,7 @@
         ]
       },
       "get": {
-        "operationId": "get_5",
+        "operationId": "get_6",
         "parameters": [
           {
             "in": "path",
@@ -161,7 +161,7 @@
     },
     "/api/v1/agent-runs/{id}/approvals/{approvalId}": {
       "post": {
-        "operationId": "decide_1",
+        "operationId": "decide_2",
         "parameters": [
           {
             "in": "path",
@@ -193,7 +193,7 @@
     },
     "/api/v1/api-keys": {
       "get": {
-        "operationId": "list_4",
+        "operationId": "list_5",
         "responses": {
           "200": {
             "content": {
@@ -219,7 +219,7 @@
         ]
       },
       "post": {
-        "operationId": "create_4",
+        "operationId": "create_5",
         "requestBody": {
           "content": {
             "application/json": {
@@ -303,7 +303,7 @@
     },
     "/api/v1/connectors/{id}": {
       "delete": {
-        "operationId": "delete_5",
+        "operationId": "delete_6",
         "parameters": [
           {
             "in": "path",
@@ -334,7 +334,7 @@
         ]
       },
       "get": {
-        "operationId": "get_3",
+        "operationId": "get_4",
         "parameters": [
           {
             "in": "path",
@@ -356,7 +356,7 @@
         ]
       },
       "patch": {
-        "operationId": "update_3",
+        "operationId": "update_4",
         "parameters": [
           {
             "in": "path",
@@ -438,7 +438,7 @@
     },
     "/api/v1/conversations": {
       "get": {
-        "operationId": "list_8",
+        "operationId": "list_9",
         "parameters": [
           {
             "in": "query",
@@ -472,7 +472,7 @@
     },
     "/api/v1/conversations/{id}": {
       "delete": {
-        "operationId": "delete_4",
+        "operationId": "delete_5",
         "parameters": [
           {
             "in": "path",
@@ -494,7 +494,7 @@
         ]
       },
       "get": {
-        "operationId": "get_2",
+        "operationId": "get_3",
         "parameters": [
           {
             "in": "path",
@@ -573,7 +573,7 @@
     },
     "/api/v1/data-sources/{sourceId}": {
       "delete": {
-        "operationId": "delete_8",
+        "operationId": "delete_9",
         "parameters": [
           {
             "in": "path",
@@ -883,9 +883,41 @@
         ]
       }
     },
+    "/api/v1/hooks/{organizationId}/{triggerId}": {
+      "post": {
+        "operationId": "hook",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organizationId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "triggerId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Webhook trigger (public). Headers: X-Ragz-Timestamp (unix seconds, within 5 minutes) and X-Ragz-Signature: sha256=<hex HMAC-SHA256(secret, timestamp + \".\" + body)>. Body: a JSON object (the run input)",
+        "tags": [
+          "Workflows"
+        ]
+      }
+    },
     "/api/v1/knowledge-bases": {
       "get": {
-        "operationId": "list_2",
+        "operationId": "list_3",
         "responses": {
           "200": {
             "description": "OK"
@@ -897,7 +929,7 @@
         ]
       },
       "post": {
-        "operationId": "create_2",
+        "operationId": "create_3",
         "responses": {
           "200": {
             "description": "OK"
@@ -911,7 +943,7 @@
     },
     "/api/v1/knowledge-bases/{id}": {
       "delete": {
-        "operationId": "delete_3",
+        "operationId": "delete_4",
         "parameters": [
           {
             "in": "path",
@@ -933,7 +965,7 @@
         ]
       },
       "get": {
-        "operationId": "get_1",
+        "operationId": "get_2",
         "parameters": [
           {
             "in": "path",
@@ -955,7 +987,7 @@
         ]
       },
       "patch": {
-        "operationId": "update_2",
+        "operationId": "update_3",
         "parameters": [
           {
             "in": "path",
@@ -1027,7 +1059,7 @@
     },
     "/api/v1/knowledge-bases/{id}/connectors": {
       "get": {
-        "operationId": "list_3",
+        "operationId": "list_4",
         "parameters": [
           {
             "in": "path",
@@ -1049,7 +1081,7 @@
         ]
       },
       "post": {
-        "operationId": "create_3",
+        "operationId": "create_4",
         "parameters": [
           {
             "in": "path",
@@ -1097,7 +1129,7 @@
     },
     "/api/v1/knowledge-bases/{id}/data-sources": {
       "get": {
-        "operationId": "list_7",
+        "operationId": "list_8",
         "parameters": [
           {
             "in": "path",
@@ -1493,7 +1525,7 @@
     },
     "/api/v1/mcp-servers": {
       "get": {
-        "operationId": "list_1",
+        "operationId": "list_2",
         "responses": {
           "200": {
             "description": "OK"
@@ -1505,7 +1537,7 @@
         ]
       },
       "post": {
-        "operationId": "create_1",
+        "operationId": "create_2",
         "responses": {
           "200": {
             "description": "OK"
@@ -1519,7 +1551,7 @@
     },
     "/api/v1/mcp-servers/{id}": {
       "delete": {
-        "operationId": "delete_2",
+        "operationId": "delete_3",
         "parameters": [
           {
             "in": "path",
@@ -1541,7 +1573,7 @@
         ]
       },
       "patch": {
-        "operationId": "update_1",
+        "operationId": "update_2",
         "parameters": [
           {
             "in": "path",
@@ -1625,7 +1657,7 @@
         ]
       },
       "get": {
-        "operationId": "list_6",
+        "operationId": "list_7",
         "parameters": [
           {
             "in": "query",
@@ -1680,7 +1712,7 @@
     },
     "/api/v1/memories/{id}": {
       "delete": {
-        "operationId": "delete_1",
+        "operationId": "delete_2",
         "parameters": [
           {
             "in": "path",
@@ -1766,7 +1798,7 @@
     },
     "/api/v1/orchestrations": {
       "get": {
-        "operationId": "list_5",
+        "operationId": "list_6",
         "parameters": [
           {
             "in": "query",
@@ -1800,7 +1832,7 @@
     },
     "/api/v1/orchestrations/{id}": {
       "delete": {
-        "operationId": "delete_6",
+        "operationId": "delete_7",
         "parameters": [
           {
             "in": "path",
@@ -1822,7 +1854,7 @@
         ]
       },
       "get": {
-        "operationId": "get_4",
+        "operationId": "get_5",
         "parameters": [
           {
             "in": "path",
@@ -1846,7 +1878,7 @@
     },
     "/api/v1/orchestrations/{id}/approvals/{approvalId}": {
       "post": {
-        "operationId": "decide",
+        "operationId": "decide_1",
         "parameters": [
           {
             "in": "path",
@@ -1926,7 +1958,7 @@
     },
     "/api/v1/orchestrations/{id}/stop": {
       "post": {
-        "operationId": "stop",
+        "operationId": "stop_1",
         "parameters": [
           {
             "in": "path",
@@ -1950,7 +1982,7 @@
     },
     "/api/v1/prompts": {
       "get": {
-        "operationId": "list",
+        "operationId": "list_1",
         "parameters": [
           {
             "in": "query",
@@ -1982,7 +2014,7 @@
         ]
       },
       "post": {
-        "operationId": "create",
+        "operationId": "create_1",
         "responses": {
           "200": {
             "description": "OK"
@@ -1996,7 +2028,7 @@
     },
     "/api/v1/prompts/{id}": {
       "delete": {
-        "operationId": "delete",
+        "operationId": "delete_1",
         "parameters": [
           {
             "in": "path",
@@ -2018,7 +2050,7 @@
         ]
       },
       "get": {
-        "operationId": "get",
+        "operationId": "get_1",
         "parameters": [
           {
             "in": "path",
@@ -2040,7 +2072,7 @@
         ]
       },
       "patch": {
-        "operationId": "update",
+        "operationId": "update_1",
         "parameters": [
           {
             "in": "path",
@@ -2205,6 +2237,515 @@
         "summary": "Token usage and cost per model (measured vs estimated is flagged)",
         "tags": [
           "Models"
+        ]
+      }
+    },
+    "/api/v1/workflow-runs": {
+      "get": {
+        "operationId": "runs",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "workflow_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Recent runs, optionally of one workflow",
+        "tags": [
+          "Workflows"
+        ]
+      }
+    },
+    "/api/v1/workflow-runs/{id}": {
+      "get": {
+        "operationId": "getRun",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "A run with its graph, every node's step (status, output, usage, timing) and approvals",
+        "tags": [
+          "Workflows"
+        ]
+      }
+    },
+    "/api/v1/workflow-runs/{id}/approvals/{approvalId}": {
+      "post": {
+        "operationId": "decide",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "approvalId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Approve or deny a paused node ({\"approve\": true|false}); the run then continues in the background",
+        "tags": [
+          "Workflows"
+        ]
+      }
+    },
+    "/api/v1/workflow-runs/{id}/stop": {
+      "post": {
+        "operationId": "stop",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Stop a run before its next node",
+        "tags": [
+          "Workflows"
+        ]
+      }
+    },
+    "/api/v1/workflow-templates": {
+      "get": {
+        "operationId": "templates",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Ready-made workflows (document Q&A, research report, data question, triage with approval)",
+        "tags": [
+          "Workflows"
+        ]
+      }
+    },
+    "/api/v1/workflow-triggers/{id}": {
+      "delete": {
+        "operationId": "deleteTrigger",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Delete a trigger",
+        "tags": [
+          "Workflows"
+        ]
+      },
+      "patch": {
+        "operationId": "setTrigger",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Turn a trigger on or off ({\"enabled\": bool})",
+        "tags": [
+          "Workflows"
+        ]
+      }
+    },
+    "/api/v1/workflows": {
+      "get": {
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "List workflows with their latest published version and last run status",
+        "tags": [
+          "Workflows"
+        ]
+      },
+      "post": {
+        "operationId": "create",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Create a workflow (empty, from a graph, or from a template with a knowledge base and model)",
+        "tags": [
+          "Workflows"
+        ]
+      }
+    },
+    "/api/v1/workflows/{id}": {
+      "delete": {
+        "operationId": "delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Delete a workflow with its versions, runs and triggers",
+        "tags": [
+          "Workflows"
+        ]
+      },
+      "get": {
+        "operationId": "get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "A workflow with its draft, validation problems, versions and triggers",
+        "tags": [
+          "Workflows"
+        ]
+      },
+      "patch": {
+        "operationId": "update",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Rename a workflow or change its description",
+        "tags": [
+          "Workflows"
+        ]
+      }
+    },
+    "/api/v1/workflows/{id}/diff": {
+      "get": {
+        "operationId": "diff",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "What changed between two versions (nodes and connections)",
+        "tags": [
+          "Workflows"
+        ]
+      }
+    },
+    "/api/v1/workflows/{id}/draft": {
+      "put": {
+        "operationId": "saveDraft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Save the draft graph (problems are returned; only a valid draft can be published)",
+        "tags": [
+          "Workflows"
+        ]
+      }
+    },
+    "/api/v1/workflows/{id}/publish": {
+      "post": {
+        "operationId": "publish",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Publish the draft as an immutable version ({\"note\": ...})",
+        "tags": [
+          "Workflows"
+        ]
+      }
+    },
+    "/api/v1/workflows/{id}/rollback": {
+      "post": {
+        "operationId": "rollback",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Copy an earlier version into the draft ({\"version\": n})",
+        "tags": [
+          "Workflows"
+        ]
+      }
+    },
+    "/api/v1/workflows/{id}/runs": {
+      "post": {
+        "operationId": "run",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Start a run in the background ({\"input\", \"budgets\", \"test\": true runs the draft}); poll GET /workflow-runs/{id}",
+        "tags": [
+          "Workflows"
+        ]
+      }
+    },
+    "/api/v1/workflows/{id}/triggers": {
+      "get": {
+        "operationId": "triggers",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Schedules and webhooks of a workflow (webhook secrets are never listed)",
+        "tags": [
+          "Workflows"
+        ]
+      },
+      "post": {
+        "operationId": "addTrigger",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Add a schedule ({\"kind\": \"schedule\", \"cron\": \"0 9 * * 1-5\"}, UTC, at most every 5 minutes) or a webhook ({\"kind\": \"webhook\"}; the signing secret is returned once)",
+        "tags": [
+          "Workflows"
+        ]
+      }
+    },
+    "/api/v1/workflows/{id}/validate": {
+      "post": {
+        "operationId": "validate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Check a graph without saving it ({\"graph\": ...}); returns every problem by node",
+        "tags": [
+          "Workflows"
+        ]
+      }
+    },
+    "/api/v1/workflows/{id}/versions/{version}": {
+      "get": {
+        "operationId": "version",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "One version with its graph",
+        "tags": [
+          "Workflows"
         ]
       }
     }
